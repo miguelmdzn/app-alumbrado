@@ -157,10 +157,10 @@ function renderTable(records, meta = {}) {
         <td>${r.hora ? `<span class="td-datetime-sub">${esc(r.hora)} hrs</span>` : '—'}</td>
         <td><span class="badge-tipo">${esc(r.tipo_lampara || 'LED')}</span></td>
         <td class="td-domicilio">${esc(r.ubicacion || '—')}</td>
-        <td><strong>${esc(personalDisplay)}</strong></td>
+        
         <td class="td-coord">${coordsDisplay}</td>
         <td class="td-center">${mapsIcon}</td>
-        <td class="td-center">${fotosBadge}</td>
+        
         <td class="td-center">
           <div class="table-actions">
             <button type="button" class="btn-icon-action" data-ver="${esc(r.id)}" title="Ver detalle de la instalación">
@@ -255,6 +255,8 @@ function openDetalle(id) {
       <div class="detail-item"><span class="detail-label">Tipo de lámpara</span><span class="detail-value"><span class="badge-tipo">${esc(r.tipo_lampara || 'LED')}</span></span></div>
       <div class="detail-item"><span class="detail-label">Altitud</span><span class="detail-value">${esc(r.altitud || '—')}</span></div>
       <div class="detail-item detail-item-full"><span class="detail-label">Ubicación / domicilio</span><span class="detail-value">${esc(r.ubicacion || '—')}</span></div>
+      <div class="detail-item"><span class="detail-label">Tipo de localidad</span><span class="detail-value">${esc(r.tipo_localidad || 'Cabecera municipal (Valle de Santiago)')}</span></div>
+      <div class="detail-item"><span class="detail-label">Colonia o comunidad</span><span class="detail-value">${esc(r.colonia_comunidad || '—')}</span></div>
       <div class="detail-item detail-item-full"><span class="detail-label">Personal que la instaló</span><span class="detail-value"><strong>${esc(personalDisplay)}</strong></span></div>
       <div class="detail-item"><span class="detail-label">Latitud</span><span class="detail-value">${r.latitud != null ? esc(r.latitud) : '—'}</span></div>
       <div class="detail-item"><span class="detail-label">Longitud</span><span class="detail-value">${r.longitud != null ? esc(r.longitud) : '—'}</span></div>

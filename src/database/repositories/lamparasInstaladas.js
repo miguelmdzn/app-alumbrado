@@ -15,6 +15,7 @@ import {
   idbClear,
   generateUUID,
 } from '../core.js';
+import { findOrCreateLocalidad } from './localidades.js';
 import { queryPage, likeParam, sqlLike } from '../page.js';
 
 const TABLE = 'lamparas_instaladas';
@@ -35,6 +36,8 @@ function toRecord(data, uuid) {
     foto1: data.foto1 || null,
     foto2: data.foto2 || null,
     personal_instalo: (data.personal_instalo || '').trim(),
+    tipo_localidad: (data.tipo_localidad || 'Cabecera municipal (Valle de Santiago)').trim(),
+    colonia_comunidad: (data.colonia_comunidad || '').trim(),
     created_at: data.created_at || new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -50,9 +53,10 @@ export async function saveLamparaInstalada(data) {
         `INSERT OR REPLACE INTO ${TABLE} (
            id, folio, fecha, hora, tipo_lampara, ubicacion,
            latitud, longitud, altitud, enlace_maps, observaciones,
-           foto1, foto2, personal_instalo, created_at, updated_at
+           foto1, foto2, personal_instalo, tipo_localidad, colonia_comunidad,
+           created_at, updated_at
          ) VALUES (
-           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
            COALESCE((SELECT created_at FROM ${TABLE} WHERE id = $1), CURRENT_TIMESTAMP),
            CURRENT_TIMESTAMP
          );`,
@@ -71,6 +75,8 @@ export async function saveLamparaInstalada(data) {
           record.foto1,
           record.foto2,
           record.personal_instalo,
+          record.tipo_localidad,
+          record.colonia_comunidad,
         ]
       );
     } catch (err) {
@@ -79,6 +85,18 @@ export async function saveLamparaInstalada(data) {
   }
 
   await idbPut(TABLE, record);
+
+  if (record.colonia_comunidad) {
+    try {
+      const tipoLocalidad = record.tipo_localidad === 'Comunidad'
+        ? 'Comunidad'
+        : 'Cabecera municipal';
+      await findOrCreateLocalidad(record.colonia_comunidad, tipoLocalidad);
+    } catch (err) {
+      console.warn('[lamparas_instaladas] No se pudo registrar la localidad:', err);
+    }
+  }
+
   return record;
 }
 
@@ -138,7 +156,7 @@ export async function deleteLamparaInstalada(id) {
   return true;
 }
 
-const CAMPOS_LAMPARA = ['folio', 'tipo_lampara', 'ubicacion', 'personal_instalo'];
+const CAMPOS_LAMPARA = ['folio', 'tipo_lampara', 'ubicacion', 'personal_instalo', 'tipo_localidad', 'colonia_comunidad'];
 
 export async function listLamparasPage({ texto = '', idsPersonal = [], limit = 10, offset = 0 } = {}) {
   const like = texto.trim() ? likeParam(texto) : '';

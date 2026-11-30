@@ -142,6 +142,13 @@ export async function saveReporte(reportData) {
   return record;
 }
 
+export async function marcarReporteAtendido(id) {
+  const row = await getReporteById(id);
+  if (!row) throw new Error('No se encontró el reporte.');
+  if (esAtendido(row.estatus)) return row;
+  return saveReporte({ ...row, estatus: 'Atendido' });
+}
+
 /**
  * Obtiene todos los reportes ordenados cronológicamente
  */
@@ -252,17 +259,20 @@ function rangoReporte(a, b) {
 
 function filtroReporte({ estatus = 'sin_atender', texto = '' } = {}) {
   const like = texto.trim() ? likeParam(texto) : '';
+  const modo = estatus === 'atendido' ? 'atendido' : (estatus === 'todos' ? 'todos' : 'sin_atender');
   return {
     whereSql: `(
-        ($1 = 'atendido' AND lower(trim(IFNULL(estatus, ''))) IN ('atendido', 'atendida'))
-        OR ($1 <> 'atendido' AND lower(trim(IFNULL(estatus, ''))) NOT IN ('atendido', 'atendida'))
+        $1 = 'todos'
+        OR ($1 = 'atendido' AND lower(trim(IFNULL(estatus, ''))) IN ('atendido', 'atendida'))
+        OR ($1 = 'sin_atender' AND lower(trim(IFNULL(estatus, ''))) NOT IN ('atendido', 'atendida'))
       ) AND (
         $2 = '' OR ${sqlLike(CAMPOS_REPORTE, 3)}
       )`,
-    params: [estatus === 'atendido' ? 'atendido' : 'sin_atender', like ? '1' : '', ...CAMPOS_REPORTE.map(() => like || '%')],
+    params: [modo, like ? '1' : '', ...CAMPOS_REPORTE.map(() => like || '%')],
     idbFilter: (r) => {
       const atendido = esAtendido(r.estatus);
-      if ((estatus === 'atendido') !== atendido) return false;
+      if (modo === 'atendido' && !atendido) return false;
+      if (modo === 'sin_atender' && atendido) return false;
       const q = texto.trim().toLowerCase();
       if (!q) return true;
       return CAMPOS_REPORTE.some((campo) => String(r[campo] || '').toLowerCase().includes(q));

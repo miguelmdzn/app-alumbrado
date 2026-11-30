@@ -61,6 +61,14 @@
 
           <div class="form-grid">
 
+            <div class="field col-4">
+              <span class="field-label">Texto completo</span>
+              <span class="field-sublabel">Pega aquí el reporte. Este texto no se guarda; Llenar lo reparte en los campos de abajo.</span>
+              <textarea id="textoCompleto" rows="5" class="field-textarea" data-keep-case="true"
+                placeholder="Pega el texto completo del reporte..."></textarea>
+              <button type="button" class="btn btn-navy" id="btnLlenar">Llenar</button>
+            </div>
+
             <!-- Fila 1 -->
             <label class="field col-1">
               <span class="field-label">Folio</span>
@@ -80,6 +88,23 @@
             <label class="field col-1">
               <span class="field-label">Tipo de lámpara <span class="required">*</span></span>
               <input type="text" id="tipoLampara" required placeholder="Ej. LED Vial 100W" class="field-input">
+            </label>
+
+            <label class="field col-1">
+              <span class="field-label">Tipo de localidad</span>
+              <select id="tipoLocalidad" class="field-select">
+                <option value="Cabecera municipal (Valle de Santiago)">CABECERA MUNICIPAL (VALLE DE SANTIAGO)</option>
+                <option value="Comunidad">COMUNIDAD</option>
+              </select>
+            </label>
+
+            <label class="field col-2">
+              <span class="field-label">Colonia o comunidad</span>
+              <div class="autocomplete-wrapper">
+                <input type="text" id="colonia" class="field-input" autocomplete="off"
+                  aria-autocomplete="list" aria-controls="listColoniaComunidad">
+                <ul id="listColoniaComunidad" class="autocomplete-list" role="listbox" style="display:none;"></ul>
+              </div>
             </label>
 
             <!-- Fila 2 -->

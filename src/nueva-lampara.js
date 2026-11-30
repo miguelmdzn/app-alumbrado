@@ -18,6 +18,7 @@ import {
   deleteLamparaInstalada,
   getAllPersonal,
   getFullName,
+  searchLocalidades,
 } from './db.js';
 
 import { attachInputNormalizers, normalizeFinal } from './normalizer.js';
@@ -38,12 +39,79 @@ const nowTime = () => {
 };
 
 const esc = (s) =>
-  String(s ?? '').replace(/[&<>"]/g, (c) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-  }[c]));
+  String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+function setupColoniaAutocomplete() {
+  const input = document.getElementById('colonia');
+  const list = document.getElementById('listColoniaComunidad');
+  if (!input || !list) return;
+
+  let debounceTimer = null;
+
+  function hideList() {
+    list.style.display = 'none';
+    list.innerHTML = '';
+  }
+
+  async function showSuggestions(query) {
+    const results = await searchLocalidades(query);
+    list.innerHTML = '';
+    if (!results.length) { hideList(); return; }
+
+    results.forEach((loc) => {
+      const li = document.createElement('li');
+      li.className = 'autocomplete-item';
+      li.setAttribute('role', 'option');
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'autocomplete-item-name';
+      nameSpan.textContent = loc.nombre;
+
+      const subSpan = document.createElement('span');
+      subSpan.className = 'autocomplete-item-sub';
+      subSpan.textContent = loc.tipo === 'Comunidad'
+        ? 'Comunidad / Rancho'
+        : 'Cabecera municipal (Valle de Santiago)';
+
+      li.appendChild(nameSpan);
+      li.appendChild(subSpan);
+
+      li.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        input.value = loc.nombre;
+        const selTipo = document.getElementById('tipoLocalidad');
+        if (selTipo && loc.tipo) {
+          selTipo.value = loc.tipo === 'Comunidad'
+            ? 'Comunidad'
+            : 'Cabecera municipal (Valle de Santiago)';
+        }
+        hideList();
+      });
+
+      list.appendChild(li);
+    });
+    list.style.display = 'block';
+  }
+
+  input.addEventListener('input', () => {
+    clearTimeout(debounceTimer);
+    const q = input.value.trim();
+    if (q.length < 1) { hideList(); return; }
+    debounceTimer = setTimeout(() => showSuggestions(q), 200);
+  });
+
+  input.addEventListener('blur', () => {
+    setTimeout(hideList, 150);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hideList();
+  });
+}
 
 let fotos = [null, null];
 let toastTimeout = null;
@@ -566,6 +634,138 @@ function initInstaladorMultiSelect() {
 }
 
 /* --------------------------------------------------------------------------
+   Pegar el texto completo y repartirlo en los campos. No se guarda.
+   -------------------------------------------------------------------------- */
+function sinAcento(s) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function limpiarFragmento(s) {
+  return String(s || '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[,;:\s]+|[,;:\s]+$/g, '')
+    .trim();
+}
+
+function ponerCampo(id, valor) {
+  const el = $(id);
+  const texto = normalizeFinal(valor);
+  if (!el || !texto) return false;
+  el.value = texto;
+  return true;
+}
+
+function buscarPersonaPorNombre(token) {
+  const q = sinAcento(token)
+    .replace(/^(senor|senora|sr|sra|don|dona)\.?\s+/, '')
+    .trim();
+  if (q.length < 2) return [];
+
+  const activos = allPersonal.filter((p) => (p.estatus || 'Activo') === 'Activo');
+  const pool = activos.length ? activos : allPersonal;
+  const coinciden = pool.filter((p) => {
+    const nombres = sinAcento(p.nombres || '');
+    const completo = sinAcento(getFullName(p));
+    const partes = nombres.split(/\s+/).filter(Boolean);
+    return partes[0] === q || nombres === q || completo === q || partes.includes(q);
+  });
+  if (coinciden.length) return coinciden;
+  return pool.filter((p) => sinAcento(p.nombres || '').startsWith(q));
+}
+
+function llenarDesdeTexto() {
+  const plano = $('textoCompleto')?.value || '';
+  if (!plano.trim()) {
+    showToast('error', 'Pega el texto completo antes de pulsar Llenar.');
+    $('textoCompleto')?.focus();
+    return;
+  }
+
+  const llenos = [];
+
+  const codigoFolio = plano.match(/\b((?:AP|VS)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\b/i);
+  if (codigoFolio && ponerCampo('folio', codigoFolio[1])) llenos.push('folio');
+
+  const folioReporte = plano.match(/folio\s*(?:n[uú]m(?:ero)?\.?|no\.?|#)?\s*[:.]?\s*([A-Za-z0-9][A-Za-z0-9\-/]*)/i);
+
+  const instalaM = plano.match(/se\s+instal(?:a(?:ron|n)?|[oó])\s+([^\n]+)/i);
+  let tipo = instalaM
+    ? limpiarFragmento(instalaM[1].replace(/\s+se\s+inclu[\s\S]*$/i, '').replace(/[,.]\s*$/, ''))
+    : '';
+  if (codigoFolio) {
+    tipo = limpiarFragmento(tipo.replace(new RegExp(codigoFolio[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ''));
+  }
+  if (ponerCampo('tipoLampara', tipo)) llenos.push('tipo de lámpara');
+
+  const calleM = plano.match(/\ben\s+(?:la\s+|el\s+)?(calle|av(?:enida)?\.?|blvd\.?|boulevard|privada|cerrada|andador|camino)\s+([^\n.]+)/i);
+  const ubicacionM = plano.match(/ubicaci[oó]n\s*[:\-]\s*([^\n.]+)/i);
+  if (calleM) {
+    const via = calleM[1].replace(/\.$/, '');
+    const viaNombre = /^calle$/i.test(via) ? 'Calle' : via;
+    if (ponerCampo('ubicacion', `${viaNombre} ${calleM[2]}`)) llenos.push('ubicación');
+  } else if (ubicacionM && ponerCampo('ubicacion', ubicacionM[1])) {
+    llenos.push('ubicación');
+  }
+
+  const comunidadM = plano.match(/\bcomunidad\s+(?:de\s+)?([^,\n.]+)/i);
+  const coloniaM = plano.match(/(?:colonia|col\.)\s+([^,\n.]+)/i);
+  if (comunidadM && !/\bcabecera\b/i.test(plano)) {
+    const sel = $('tipoLocalidad');
+    if (sel) sel.value = 'Comunidad';
+    if (ponerCampo('colonia', comunidadM[1])) llenos.push('comunidad');
+  } else if (coloniaM && ponerCampo('colonia', coloniaM[1])) {
+    llenos.push('colonia');
+  }
+  if (/\bcabecera\b/i.test(plano)) {
+    const sel = $('tipoLocalidad');
+    if (sel) sel.value = 'Cabecera municipal (Valle de Santiago)';
+    llenos.push('tipo de localidad');
+  }
+
+  const notas = [];
+  const reporteDeM = plano.match(/reporte\s+de\s+([^,\n.]+)/i);
+  const incluyeM = plano.match(/se\s+inclu(?:y[oó]|ye(?:ron)?|ido)\s+([^,\n.]+)/i);
+  if (folioReporte && !/^(?:AP|VS)-/i.test(folioReporte[1])) {
+    notas.push(`Reporte con folio ${limpiarFragmento(folioReporte[1])}`);
+  }
+  if (reporteDeM) notas.push(`Reporte de ${limpiarFragmento(reporteDeM[1])}`);
+  if (incluyeM) notas.push(`Se incluyó ${limpiarFragmento(incluyeM[1])}`);
+  if (notas.length && ponerCampo('observaciones', `${notas.join('. ')}.`)) llenos.push('observaciones');
+
+  const atendioM = plano.match(/(?:atendi[oó]|atendieron)\s*[:\-]?\s*([^\n.]+)/i);
+  const faltan = [];
+  if (atendioM) {
+    const nombres = limpiarFragmento(atendioM[1])
+      .split(/\s*,\s*|\s+y\s+|\s+e\s+/i)
+      .map(limpiarFragmento)
+      .filter((n) => n && !/^(la|el|los|las)$/i.test(n));
+    const ids = [];
+    nombres.forEach((nombre) => {
+      const coinciden = buscarPersonaPorNombre(nombre);
+      if (coinciden.length && !ids.includes(coinciden[0].id)) ids.push(coinciden[0].id);
+      else if (!coinciden.length) faltan.push(nombre);
+    });
+    if (ids.length) {
+      selectedInstaladorIds = ids;
+      renderChips();
+      llenos.push('personal');
+    }
+  }
+
+  if (!llenos.length && !faltan.length) {
+    showToast('error', 'No reconocí datos para llenar. Revisa el texto.');
+    return;
+  }
+
+  const aviso = faltan.length ? ` No están en la plantilla: ${faltan.join(', ')}.` : '';
+  showToast(faltan.length && !llenos.length ? 'error' : 'success',
+    llenos.length ? `Se llenó ${llenos.join(', ')}.${aviso}` : `No se pudo asignar el personal.${aviso}`);
+}
+
+/* --------------------------------------------------------------------------
    Operaciones de Formulario (Guardar, Limpiar, Edición)
    -------------------------------------------------------------------------- */
 function resolveTipoLampara() {
@@ -588,6 +788,12 @@ function resetForm() {
   drawDrops();
   updateGeoPreview();
 
+  const lista = $('listColoniaComunidad');
+  if (lista) {
+    lista.style.display = 'none';
+    lista.innerHTML = '';
+  }
+
   editingId = null;
   $('formTitle').textContent = 'Nueva Instalación de Lámpara LED';
   $('pageTitle').textContent = 'Ingreso de Instalación de Lámpara LED';
@@ -603,6 +809,10 @@ function fillForm(row) {
   $('fecha').value = row.fecha || today();
   $('hora').value = row.hora || nowTime();
   $('ubicacion').value = row.ubicacion || '';
+  if ($('tipoLocalidad')) {
+    $('tipoLocalidad').value = row.tipo_localidad || 'Cabecera municipal (Valle de Santiago)';
+  }
+  if ($('colonia')) $('colonia').value = row.colonia_comunidad || '';
   $('observaciones').value = row.observaciones || '';
   $('lat').value = row.latitud != null ? row.latitud : '';
   $('lon').value = row.longitud != null ? row.longitud : '';
@@ -711,6 +921,8 @@ $('formLampara').onsubmit = async (e) => {
     foto1: fotos[0] || null,
     foto2: fotos[1] || null,
     personal_instalo: $('personalInstalo').value,
+    tipo_localidad: $('tipoLocalidad')?.value || 'Cabecera municipal (Valle de Santiago)',
+    colonia_comunidad: normalizeFinal($('colonia')?.value || ''),
   };
 
   try {
@@ -733,6 +945,7 @@ $('formLampara').onsubmit = async (e) => {
 /* --------------------------------------------------------------------------
    Eventos y Listeners
    -------------------------------------------------------------------------- */
+$('btnLlenar')?.addEventListener('click', llenarDesdeTexto);
 $('btnResetForm')?.addEventListener('click', resetForm);
 $('btnCancel')?.addEventListener('click', () => {
   window.location.href = 'lamparas-instaladas.html';
@@ -774,6 +987,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
 
   initInstaladorMultiSelect();
+  setupColoniaAutocomplete();
   resetForm();
   attachInputNormalizers(document);
 

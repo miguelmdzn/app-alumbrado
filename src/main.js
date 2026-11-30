@@ -13,6 +13,8 @@ import {
   generateUUID,
   getAllPersonal,
   getFullName,
+  listReportesPage,
+  marcarReporteAtendido,
 } from './db.js';
 
 import {
@@ -738,7 +740,7 @@ function initAtendioMultiSelect() {
 /* --------------------------------------------------------------------------
    Operaciones de Formulario (Guardar, Limpiar)
    -------------------------------------------------------------------------- */
-const FIELDS = ['folio', 'fecha', 'hora', 'estatus', 'solicita', 'atendio', 'turno', 'tipo', 'ubicacion', 'accion'];
+const FIELDS = ['folio', 'folioAtencion', 'fecha', 'hora', 'estatus', 'solicita', 'atendio', 'turno', 'tipo', 'ubicacion', 'accion'];
 
 function resetForm(preserveHelpers = true) {
   const keptValues = preserveHelpers
@@ -942,6 +944,7 @@ window.addEventListener('DOMContentLoaded', async () => {
         refreshAdminDelete();
 
         if ($('folio')) $('folio').value = ev.folio || '';
+        if ($('folioAtencion')) $('folioAtencion').value = ev.folioAtencion || '';
         if ($('fecha')) $('fecha').value = ev.fecha || today();
         if ($('hora')) $('hora').value = ev.hora || '';
         if ($('estatus')) $('estatus').value = ev.estatus || 'Atendido';
@@ -999,4 +1002,153 @@ window.addEventListener('DOMContentLoaded', async () => {
       $('btnToggleHerramientas')?.setAttribute('aria-expanded', String(isOpen));
     }
   });
+});
+
+/* --------------------------------------------------------------------------
+   Vincular un reporte (solo modo administrador)
+   -------------------------------------------------------------------------- */
+let reportesVincular = [];
+let reporteElegido = null;
+let busquedaVincular = 0;
+let timerVincular = null;
+
+function textoTipoReporte(r) {
+  return [r.tipo_falla, r.tipo_lampara].map((s) => String(s || '').trim()).filter(Boolean).join(' / ');
+}
+
+function lugarReporte(r) {
+  return [r.direccion, r.colonia_comunidad].map((s) => String(s || '').trim()).filter(Boolean).join(', ');
+}
+
+function pintarResultadosVincular() {
+  const lista = $('vincularResultados');
+  if (!lista) return;
+  const q = ($('vincularBusqueda')?.value || '').trim();
+  lista.innerHTML = '';
+  if (!q) {
+    const vacio = document.createElement('li');
+    vacio.className = 'vincular-vacio';
+    vacio.textContent = 'Escribe para ver los reportes que coinciden.';
+    lista.appendChild(vacio);
+    return;
+  }
+  if (!reportesVincular.length) {
+    const vacio = document.createElement('li');
+    vacio.className = 'vincular-vacio';
+    vacio.textContent = 'No hay reportes con esa búsqueda.';
+    lista.appendChild(vacio);
+    return;
+  }
+  reportesVincular.forEach((r) => {
+    const elegido = reporteElegido?.id === r.id;
+    const item = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `vincular-opcion${elegido ? ' is-selected' : ''}`;
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', elegido ? 'true' : 'false');
+
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.tabIndex = -1;
+    check.checked = elegido;
+    check.setAttribute('aria-hidden', 'true');
+
+    const texto = document.createElement('span');
+    texto.className = 'vincular-opcion-texto';
+    const titulo = document.createElement('span');
+    titulo.className = 'vincular-opcion-titulo';
+    titulo.textContent = r.folio || 'Sin folio';
+    const sub = document.createElement('span');
+    sub.className = 'vincular-opcion-sub';
+    sub.textContent = [r.usuario, textoTipoReporte(r), lugarReporte(r), r.estatus].filter(Boolean).join(' · ');
+    texto.append(titulo, sub);
+    btn.append(check, texto);
+    btn.addEventListener('click', () => {
+      reporteElegido = elegido ? null : r;
+      $('btnVincularElegido')?.classList.toggle('hidden', !reporteElegido);
+      pintarResultadosVincular();
+    });
+    item.appendChild(btn);
+    lista.appendChild(item);
+  });
+}
+
+function cerrarVincular() {
+  $('modalVincularReporte')?.classList.add('hidden');
+  $('modalVincularConfirma')?.classList.add('hidden');
+}
+
+async function buscarReportesVincular() {
+  const q = ($('vincularBusqueda')?.value || '').trim();
+  const token = ++busquedaVincular;
+  if (!q) {
+    reportesVincular = [];
+    reporteElegido = null;
+    $('btnVincularElegido')?.classList.add('hidden');
+    pintarResultadosVincular();
+    return;
+  }
+  try {
+    const page = await listReportesPage({ estatus: 'todos', texto: q, limit: 12, offset: 0 });
+    if (token !== busquedaVincular) return;
+    reportesVincular = page.rows || [];
+    if (reporteElegido && !reportesVincular.some((r) => r.id === reporteElegido.id)) {
+      reporteElegido = null;
+      $('btnVincularElegido')?.classList.add('hidden');
+    }
+    pintarResultadosVincular();
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function abrirVincular() {
+  reporteElegido = null;
+  reportesVincular = [];
+  if ($('vincularBusqueda')) $('vincularBusqueda').value = '';
+  $('btnVincularElegido')?.classList.add('hidden');
+  $('modalVincularConfirma')?.classList.add('hidden');
+  $('modalVincularReporte')?.classList.remove('hidden');
+  pintarResultadosVincular();
+  $('vincularBusqueda')?.focus();
+}
+
+function aplicarReporteVinculado(r) {
+  if ($('folio')) $('folio').value = normalizeFinal(r.folio || '');
+  if ($('solicita')) $('solicita').value = normalizeFinal(r.usuario || '');
+  if ($('tipo')) $('tipo').value = normalizeFinal(textoTipoReporte(r));
+  if ($('ubicacion')) $('ubicacion').value = normalizeFinal(lugarReporte(r));
+}
+
+$('btnVincularReporte')?.addEventListener('click', abrirVincular);
+$('btnVincularCancelar')?.addEventListener('click', cerrarVincular);
+$('btnVincularCerrar')?.addEventListener('click', cerrarVincular);
+$('modalVincularReporte')?.addEventListener('click', (e) => {
+  if (e.target === $('modalVincularReporte')) cerrarVincular();
+});
+$('vincularBusqueda')?.addEventListener('input', () => {
+  clearTimeout(timerVincular);
+  timerVincular = setTimeout(buscarReportesVincular, 200);
+});
+$('btnVincularElegido')?.addEventListener('click', () => {
+  if (!reporteElegido) return;
+  $('modalVincularConfirma')?.classList.remove('hidden');
+});
+$('btnVincularConfirmaNo')?.addEventListener('click', () => {
+  $('modalVincularConfirma')?.classList.add('hidden');
+});
+$('btnVincularConfirmaSi')?.addEventListener('click', async () => {
+  if (!reporteElegido) return;
+  const elegido = reporteElegido;
+  try {
+    await marcarReporteAtendido(elegido.id);
+  } catch (err) {
+    console.error(err);
+    showToast('error', 'No se pudo marcar el reporte como completado.');
+    return;
+  }
+  aplicarReporteVinculado(elegido);
+  cerrarVincular();
+  showToast('success', 'Reporte vinculado. Se llenaron folio, solicitante, tipo y ubicación.');
 });

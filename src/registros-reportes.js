@@ -23,6 +23,7 @@ import {
   listReportesMatching,
   resumenReportes,
   listSolicitudesPage,
+  getSolicitudLamparaById,
 } from './db.js';
 
 import { attachInputNormalizers } from './normalizer.js';
@@ -78,7 +79,9 @@ const paginator = new TablePaginator({
 
 const paginatorSolicitudes = new TablePaginator({
   containerId: 'tablePagination',
-  onPageChange: () => renderSolicitudesTable(allSolicitudes),
+  onPageChange: () => {
+    if (vistaActual === 'solicitudes') cargarListado();
+  },
   storageKey: 'paginator_solicitudes',
   overflowAllowance: 88,
 });
@@ -1011,16 +1014,25 @@ function renderSolicitudesTable(lista, meta = {}) {
   }).join('');
 
   tbody.querySelectorAll('[data-detalle-sol]').forEach((btn) => {
-    btn.onclick = () => openDetalleSolicitud(btn.dataset.detalleSol);
+    btn.onclick = () => openDetalleSolicitud(btn.getAttribute('data-detalle-sol'));
   });
 
   paginator.update(totalLista);
 }
 
-function openDetalleSolicitud(id) {
-  const s = allSolicitudes.find((item) => item.id === id);
+async function openDetalleSolicitud(id) {
   const content = $('modalDetalleSolicitudContent');
-  if (!s || !content) return;
+  if (!id || !content) return;
+  let s = allSolicitudes.find((item) => item.id === id) || null;
+  if (!s) {
+    try {
+      s = await getSolicitudLamparaById(id);
+    } catch (err) {
+      console.error('No se pudo abrir el detalle de la solicitud:', err);
+      return;
+    }
+  }
+  if (!s) return;
   const fecha = fd(s.fecha_solicitud) || '—';
   const rows = [
     ['Solicitante', s.nombre_solicitante || '—'],
@@ -1108,8 +1120,9 @@ async function cargarListado({ reset = false } = {}) {
     if (vistaActual === 'solicitudes') {
       const page = await listSolicitudesPage({ texto, limit, offset });
       if (token !== cargaToken) return;
+      allSolicitudes = page.rows || [];
       if ($('lblTotal')) $('lblTotal').textContent = page.total;
-      renderSolicitudesTable(page.rows, { paged: true, total: page.total });
+      renderSolicitudesTable(allSolicitudes, { paged: true, total: page.total });
       return;
     }
     const estatus = $('filterEstatus')?.value || 'sin_atender';

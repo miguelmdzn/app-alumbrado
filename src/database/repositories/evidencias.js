@@ -43,6 +43,7 @@ function toRecord(report, uuid, refFoto1, refFoto2) {
   return {
     id:               uuid,
     folio:            report.folio            || '',
+    folio_atencion:   report.folioAtencion    || report.folio_atencion || '',
     solicitante:      report.solicita         || '',
     fecha_atencion:   report.fecha            || '',
     hora_atencion:    report.hora             || '',
@@ -68,6 +69,7 @@ function toFrontend(r) {
   return {
     id:              r.id,
     folio:           r.folio            || '',
+    folioAtencion:   r.folio_atencion   || '',
     solicita:        r.solicitante      || '',
     fecha:           r.fecha_atencion   || '',
     hora:            r.hora_atencion    || '',
@@ -142,10 +144,10 @@ export async function saveEvidencia(report) {
            id, folio, solicitante, fecha_atencion, hora_atencion,
            personal_atendio, turno, ubicacion, latitud, longitud,
            altitud, enlace_maps, observaciones, estatus, tipo_reporte,
-           foto1, foto2, updated_at
+           foto1, foto2, folio_atencion, updated_at
          ) VALUES (
            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-           $11, $12, $13, $14, $15, $16, $17, CURRENT_TIMESTAMP
+           $11, $12, $13, $14, $15, $16, $17, $18, CURRENT_TIMESTAMP
          );`,
         [
           record.id, record.folio, record.solicitante,
@@ -153,6 +155,7 @@ export async function saveEvidencia(report) {
           record.turno, record.ubicacion, record.latitud, record.longitud,
           record.altitud, record.enlace_maps, record.observaciones,
           record.estatus, record.tipo_reporte, record.foto1, record.foto2,
+          record.folio_atencion,
         ]
       );
     } catch (err) {
@@ -281,7 +284,7 @@ export async function clearAllEvidencias() {
   await idbClear(TABLE);
 }
 
-const CAMPOS_EVIDENCIA = ['folio', 'tipo_reporte', 'ubicacion', 'solicitante', 'personal_atendio'];
+const CAMPOS_EVIDENCIA = ['folio', 'folio_atencion', 'tipo_reporte', 'ubicacion', 'solicitante', 'personal_atendio'];
 
 function specEvidencia(texto = '') {
   const like = texto.trim() ? likeParam(texto) : '';

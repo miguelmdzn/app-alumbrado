@@ -83,6 +83,7 @@
         <form class="panel form-report" id="form" autocomplete="off">
           <div class="panel-header">
             <h2 class="panel-title" id="formTitle">Nuevo Reporte de Evidencia</h2>
+            <button type="button" class="btn btn-navy admin-only noprint" id="btnVincularReporte">Vincular</button>
           </div>
 
           <div class="form-grid">
@@ -90,6 +91,11 @@
             <label class="field col-1">
               <span class="field-label">Folio <span class="required">*</span></span>
               <input type="text" id="folio" required placeholder="Ej. AP-2026-001" class="field-input">
+            </label>
+
+            <label class="field col-1">
+              <span class="field-label">Folio de atención</span>
+              <input type="text" id="folioAtencion" placeholder="Ej. 5538" class="field-input">
             </label>
 
             <label class="field col-1">
@@ -225,6 +231,36 @@
       </main>
     </div>
 
+  </div>
+
+  <div id="modalVincularReporte" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalVincularTitle">
+    <div class="modal-card modal-vincular">
+      <div class="modal-header-row">
+        <h2 class="modal-title" id="modalVincularTitle">Vincular reporte</h2>
+        <button type="button" class="btn-close-modal" id="btnVincularCerrar" aria-label="Cerrar">&times;</button>
+      </div>
+      <p class="modal-text">Busca el reporte. Marca uno para vincularlo a esta evidencia.</p>
+      <label class="field">
+        <span class="field-label">Buscar reporte</span>
+        <input type="text" id="vincularBusqueda" class="field-input" placeholder="Folio, solicitante, calle o tipo de reporte" autocomplete="off">
+      </label>
+      <ul id="vincularResultados" class="vincular-lista" role="listbox"></ul>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="btnVincularCancelar">Cancelar</button>
+        <button type="button" class="btn btn-navy hidden" id="btnVincularElegido">Vincular</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalVincularConfirma" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalVincularConfirmaTitle">
+    <div class="modal-card" style="max-width: 480px;">
+      <h2 class="modal-title" id="modalVincularConfirmaTitle">Confirmar vínculo</h2>
+      <p class="modal-text">Este reporte se marcará como completado y se vinculará a esta evidencia.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="btnVincularConfirmaNo">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="btnVincularConfirmaSi">Aceptar</button>
+      </div>
+    </div>
   </div>
 
 </body>

@@ -490,6 +490,29 @@ const MIGRATIONS = [
   },
 
   // -------------------------------------------------------------------------
+  // v19 — Localidad de la lámpara instalada. Solo agrega columnas.
+  // -------------------------------------------------------------------------
+  {
+    version: 19,
+    name: 'add_localidad_to_lamparas_instaladas',
+    up: `
+      ALTER TABLE lamparas_instaladas ADD COLUMN tipo_localidad TEXT DEFAULT 'Cabecera municipal (Valle de Santiago)';
+      ALTER TABLE lamparas_instaladas ADD COLUMN colonia_comunidad TEXT
+    `
+  },
+
+  // -------------------------------------------------------------------------
+  // v20 — Folio de atención en evidencias. No modifica los folios ya guardados.
+  // -------------------------------------------------------------------------
+  {
+    version: 20,
+    name: 'add_folio_atencion_to_evidencias',
+    up: `
+      ALTER TABLE evidencias ADD COLUMN folio_atencion TEXT
+    `
+  },
+
+  // -------------------------------------------------------------------------
   // → PLANTILLA para futuras tablas — copiar y ajustar
   //
   // {

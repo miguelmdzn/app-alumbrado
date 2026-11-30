@@ -72,6 +72,7 @@ export {
   listReportesPage,
   listReportesMatching,
   resumenReportes,
+  marcarReporteAtendido,
 } from './database/repositories/reportes.js';
 
 // ---- Repositorio: personal (plantilla de trabajadores) ---------------------

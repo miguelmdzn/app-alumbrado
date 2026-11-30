@@ -254,6 +254,10 @@ async function openDetalleEvidenciaModal(id) {
       <span class="detail-value"><strong>${esc(r.folio || 'S/F')}</strong></span>
     </div>
     <div class="detail-item">
+      <span class="detail-label">Folio de atención:</span>
+      <span class="detail-value">${esc(r.folioAtencion || '—')}</span>
+    </div>
+    <div class="detail-item">
       <span class="detail-label">Fecha y Hora:</span>
       <span class="detail-value">${fechaFmt} · ${horaFmt}</span>
     </div>
