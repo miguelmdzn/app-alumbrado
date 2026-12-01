@@ -24,6 +24,8 @@ import {
   resumenReportes,
   listSolicitudesPage,
   getSolicitudLamparaById,
+  getAllLocalidades,
+  sembrarCatalogoLocalidades,
 } from './db.js';
 
 import { attachInputNormalizers } from './normalizer.js';
@@ -54,6 +56,10 @@ let detalleReporteId = null;
 let lastFilteredReportes = [];
 let exportFolioSource = [];
 let exportFolioSelected = new Set();
+let exportZonaSource = [];
+let exportZonaSelected = new Set();
+
+const CERCANAS_POR_ZONA = 5;
 
 /* Vista activa: 'reportes' | 'solicitudes' */
 let vistaActual = 'reportes';
@@ -483,6 +489,9 @@ function renderPrintDocument(reportes, options = {}) {
   if ($('printDate')) {
     $('printDate').textContent = todayFmt;
   }
+  if ($('printZona')) {
+    $('printZona').textContent = options.zona ? `Zona: ${options.zona}` : '';
+  }
 
   // Separar los reportes en listas según la estricta jerarquía de estatus:
   // 1) Solicitudes de lámparas (arriba del todo)
@@ -496,11 +505,14 @@ function renderPrintDocument(reportes, options = {}) {
   const reportesPendiente = [];
   const reportesEnEspera = [];
   const reportesAtendido = [];
+  const decorados = [];
+  const porLocalidad = Array.isArray(options.localidades) && options.localidades.length > 0;
 
   reportes.forEach((r) => {
     const daysAgo = getDaysAgo(r.fecha, todayIso);
     const withDays = daysAgo > 0 ? { ...r, _daysAgo: daysAgo } : { ...r, _daysAgo: 0 };
     const grp = getStatusGroup(r.estatus);
+    decorados.push(withDays);
 
     if (grp === 'otro') {
       reportesOtro.push(withDays);
@@ -573,7 +585,7 @@ function renderPrintDocument(reportes, options = {}) {
 
   let stripeIndex = 0;
 
-  const renderPrintRow = (r, isAnterior) => {
+  const renderPrintRow = (r, isAnterior, mostrarEstatus = false) => {
     const stripe = stripeIndex % 2 === 0 ? 'print-stripe-a' : 'print-stripe-b';
     stripeIndex += 1;
     const fechaFmt = fd(r.fecha) || '—';
@@ -643,9 +655,16 @@ function renderPrintDocument(reportes, options = {}) {
       `
       : '';
 
+    const estatusHtml = mostrarEstatus
+      ? `<div class="print-status-tag print-status-tag-${getStatusGroup(r.estatus)}">${esc(formatStatusLabel(r.estatus))}</div>`
+      : '';
+
     return `
       <tr class="${isAnterior ? 'print-row-anterior' : 'print-row-dia'} ${stripe} ${obsText ? 'has-observaciones' : ''}">
-        <td class="col-folio">${esc(r.folio || 'S/F')}</td>
+        <td class="col-folio">
+          <div class="print-folio-num">${esc(r.folio || 'S/F')}</div>
+          ${estatusHtml}
+        </td>
         <td class="col-fecha">${fechaCellHtml}</td>
         <td class="col-solicitante">
           <div class="print-title-bold">${solicitante}</div>
@@ -724,6 +743,28 @@ function renderPrintDocument(reportes, options = {}) {
         </table>
       </div>
     `;
+  }
+
+  if (porLocalidad) {
+    agruparReportesPorLocalidad(decorados, options.localidades).forEach((grupo) => {
+      sortReportesByHierarchy(grupo.lista);
+      const n = grupo.lista.length;
+      sectionsHtml += `
+        <div class="print-section">
+          <div class="print-section-header-dark">
+            ${esc(grupo.nombre)} (${n} ${n === 1 ? 'REPORTE' : 'REPORTES'})
+          </div>
+          <table class="print-reports-table print-por-localidad">
+            ${theadHtml}
+            <tbody>
+              ${grupo.lista.map((r) => renderPrintRow(r, r._daysAgo > 0, true)).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    });
+    container.innerHTML = sectionsHtml;
+    return;
   }
 
   // 1. Sección: OTRO (se agrupa y muestra el texto del nuevo input como título)
@@ -837,7 +878,8 @@ async function getReportesParaExportar() {
   if (busquedaAvanzadaActiva) return lastFilteredReportes.slice();
   const texto = ($('searchInput')?.value || '').trim();
   const estatus = $('filterEstatus')?.value || 'sin_atender';
-  return listReportesMatching({ estatus, texto });
+  const ambito = $('filterAmbito')?.value || 'todos';
+  return listReportesMatching({ estatus, texto, ambito });
 }
 
 function reporteExportId(reporte) {
@@ -849,13 +891,17 @@ function closeExportPdfModal() {
   $('modalExportPdf')?.classList.add('hidden');
   $('exportPdfChoice')?.classList.remove('hidden');
   $('exportPdfFolios')?.classList.add('hidden');
+  $('exportPdfZona')?.classList.add('hidden');
   $('exportFolioError')?.classList.add('hidden');
+  $('exportZonaError')?.classList.add('hidden');
 }
 
 function openExportPdfModal() {
   $('exportPdfChoice')?.classList.remove('hidden');
   $('exportPdfFolios')?.classList.add('hidden');
+  $('exportPdfZona')?.classList.add('hidden');
   $('exportFolioError')?.classList.add('hidden');
+  $('exportZonaError')?.classList.add('hidden');
   if ($('exportFolioBuscar')) $('exportFolioBuscar').value = '';
   $('modalExportPdf')?.classList.remove('hidden');
 }
@@ -927,10 +973,12 @@ function restaurarVistaImpresion() {
   }
 }
 
-function imprimirReportes(reportes, includeSolicitudes) {
+function imprimirReportes(reportes, includeSolicitudes, zona, localidades) {
   renderPrintDocument(reportes, {
     includeSolicitudes,
     updateScreenStats: false,
+    zona,
+    localidades,
   });
   const onAfter = () => {
     window.removeEventListener('afterprint', onAfter);
@@ -953,6 +1001,278 @@ function exportarFoliosSeleccionados() {
   }
   closeExportPdfModal();
   imprimirReportes(picked, false);
+}
+
+function normZona(nombre) {
+  return String(nombre || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^A-Z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function reporteEnLocalidad(colonia, localidadNombre) {
+  const a = normZona(colonia);
+  const b = normZona(localidadNombre);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.length >= 5 && (b.startsWith(`${a} `) || a.startsWith(`${b} `))) return true;
+  return false;
+}
+
+function agruparReportesPorLocalidad(reportes, localidades) {
+  const grupos = localidades.map((loc) => ({ nombre: loc.nombre, lista: [] }));
+  const sueltos = [];
+  reportes.forEach((reporte) => {
+    let mejor = null;
+    let mejorLen = -1;
+    grupos.forEach((grupo) => {
+      if (!reporteEnLocalidad(reporte.colonia_comunidad, grupo.nombre)) return;
+      const len = normZona(grupo.nombre).length;
+      if (len > mejorLen) {
+        mejor = grupo;
+        mejorLen = len;
+      }
+    });
+    if (mejor) mejor.lista.push(reporte);
+    else sueltos.push(reporte);
+  });
+  const conDatos = grupos.filter((grupo) => grupo.lista.length);
+  if (sueltos.length) conDatos.push({ nombre: 'OTRAS', lista: sueltos });
+  return conDatos;
+}
+
+function coordsLocalidad(loc) {
+  const lat = Number(loc?.lat);
+  const lon = Number(loc?.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return { lat, lon };
+}
+
+function distanciaKm(a, b) {
+  const R = 6371;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLon = ((b.lon - a.lon) * Math.PI) / 180;
+  const la1 = (a.lat * Math.PI) / 180;
+  const la2 = (b.lat * Math.PI) / 180;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function localidadPrincipal(loc) {
+  return !/\[/.test(loc?.nombre || '');
+}
+
+function localidadesCercanas(base, catalogo) {
+  const origen = coordsLocalidad(base);
+  if (!origen) return [];
+  return catalogo
+    .filter((loc) => loc.id !== base.id && coordsLocalidad(loc) && localidadPrincipal(loc))
+    .map((loc) => ({ loc, km: distanciaKm(origen, coordsLocalidad(loc)) }))
+    .sort((a, b) => a.km - b.km)
+    .slice(0, CERCANAS_POR_ZONA)
+    .map((item) => item.loc);
+}
+
+function ambitoActual() {
+  return $('filterAmbito')?.value || 'todos';
+}
+
+function catalogoParaCercanas() {
+  if (ambitoActual() === 'comunidad') {
+    return exportZonaSource.filter((loc) => loc.tipo === 'Comunidad');
+  }
+  return exportZonaSource;
+}
+
+/** Recorre las localidades saltando siempre a la más próxima que falta. */
+function ordenarPorCercania(localidades, inicioId) {
+  const pendientes = localidades.slice();
+  const orden = [];
+  const tomar = (id) => {
+    const indice = pendientes.findIndex((loc) => loc.id === id);
+    if (indice < 0) return null;
+    return pendientes.splice(indice, 1)[0];
+  };
+  let actual = inicioId ? tomar(inicioId) : null;
+  if (!actual) {
+    const conCoords = pendientes.filter((loc) => coordsLocalidad(loc));
+    conCoords.sort((a, b) => {
+      const pa = coordsLocalidad(a);
+      const pb = coordsLocalidad(b);
+      return pa.lon - pb.lon || pb.lat - pa.lat;
+    });
+    actual = conCoords.length ? tomar(conCoords[0].id) : pendientes.shift();
+  }
+  if (actual) orden.push(actual);
+  while (pendientes.some((loc) => coordsLocalidad(loc))) {
+    const origen = coordsLocalidad(orden[orden.length - 1]);
+    if (!origen) break;
+    let mejor = -1;
+    let mejorKm = Infinity;
+    pendientes.forEach((loc, indice) => {
+      const punto = coordsLocalidad(loc);
+      if (!punto) return;
+      const km = distanciaKm(origen, punto);
+      if (km < mejorKm) {
+        mejorKm = km;
+        mejor = indice;
+      }
+    });
+    if (mejor < 0) break;
+    orden.push(pendientes.splice(mejor, 1)[0]);
+  }
+  return orden.concat(pendientes);
+}
+
+function zonasParaExportar() {
+  const elegidas = exportZonaSource.filter((loc) => exportZonaSelected.has(loc.id));
+  if (!elegidas.length) return { elegidas, cercanas: [], zona: [] };
+  let cercanas = [];
+  let zona = elegidas.slice();
+  if (elegidas.length === 1) {
+    cercanas = localidadesCercanas(elegidas[0], catalogoParaCercanas());
+    zona = [elegidas[0], ...cercanas];
+  }
+  if (ambitoActual() === 'comunidad') {
+    zona = ordenarPorCercania(zona, elegidas.length === 1 ? elegidas[0].id : null);
+    if (elegidas.length === 1) cercanas = zona.filter((loc) => loc.id !== elegidas[0].id);
+  }
+  return { elegidas, cercanas, zona };
+}
+
+function etiquetaTipoZona(tipo) {
+  return tipo === 'Comunidad' ? 'Localidad' : 'Colonia';
+}
+
+function textoZonaPdf(elegidas, cercanas) {
+  if (elegidas.length === 1 && cercanas.length) {
+    const extras = cercanas.map((loc) => loc.nombre).join(', ');
+    return `${elegidas[0].nombre}. Cercanas: ${extras}`;
+  }
+  const nombres = elegidas.map((loc) => loc.nombre);
+  if (nombres.length <= 8) return nombres.join(', ');
+  return `${nombres.slice(0, 8).join(', ')} y ${nombres.length - 8} más`;
+}
+
+function zonasVisibles() {
+  const query = normZona($('exportZonaBuscar')?.value || '');
+  if (!query) return exportZonaSource;
+  return exportZonaSource.filter((loc) => normZona(loc.nombre).includes(query));
+}
+
+function updateExportZonaCount() {
+  const label = $('exportZonaCount');
+  const note = $('exportZonaCercanas');
+  const n = exportZonaSelected.size;
+  if (label) label.textContent = n === 1 ? '1 seleccionada' : `${n} seleccionadas`;
+  if (!note) return;
+  const { elegidas, cercanas } = zonasParaExportar();
+  if (elegidas.length === 1 && cercanas.length) {
+    const nombres = cercanas.map((loc) => loc.nombre).join(', ');
+    note.textContent = ambitoActual() === 'comunidad'
+      ? `También se incluirán estas comunidades, acomodadas por cercanía: ${nombres}.`
+      : `También se incluirán: ${nombres}.`;
+  } else if (elegidas.length === 1) {
+    note.textContent = 'Esta localidad no tiene coordenadas, así que el PDF solo incluye la que marcaste.';
+  } else if (ambitoActual() === 'comunidad' && elegidas.length > 1) {
+    note.textContent = 'En el PDF las comunidades quedan acomodadas por cercanía, cada una junto a la más próxima.';
+  } else {
+    note.textContent = '';
+  }
+}
+
+function renderExportZonaList() {
+  const box = $('exportZonaList');
+  if (!box) return;
+  const lista = zonasVisibles();
+  const selectAll = $('exportZonaSelectAll');
+  if (selectAll) {
+    selectAll.checked = lista.length > 0 && lista.every((loc) => exportZonaSelected.has(loc.id));
+    selectAll.indeterminate = !selectAll.checked && lista.some((loc) => exportZonaSelected.has(loc.id));
+  }
+  if (!exportZonaSource.length) {
+    box.innerHTML = '<p class="export-folio-empty">No hay localidades registradas.</p>';
+    updateExportZonaCount();
+    return;
+  }
+  if (!lista.length) {
+    box.innerHTML = '<p class="export-folio-empty">Ninguna localidad coincide con la búsqueda.</p>';
+    updateExportZonaCount();
+    return;
+  }
+  let grupo = '';
+  box.innerHTML = lista.map((loc) => {
+    const tipo = etiquetaTipoZona(loc.tipo);
+    const encabezado = tipo !== grupo
+      ? `<div class="export-zona-group">${tipo === 'Colonia' ? 'Colonias' : 'Localidades'}</div>`
+      : '';
+    grupo = tipo;
+    return `
+      ${encabezado}
+      <label class="export-folio-item">
+        <input type="checkbox" class="export-zona-check" value="${esc(loc.id)}" ${exportZonaSelected.has(loc.id) ? 'checked' : ''}>
+        <span class="export-folio-meta">${esc(loc.nombre)}</span>
+        <span class="export-zona-tipo">${esc(tipo)}</span>
+      </label>
+    `;
+  }).join('');
+  updateExportZonaCount();
+}
+
+async function openExportZonaStep() {
+  try {
+    await sembrarCatalogoLocalidades();
+    exportZonaSource = await getAllLocalidades();
+  } catch (err) {
+    console.error('[registros-reportes] No se pudieron cargar las localidades:', err);
+    exportZonaSource = [];
+  }
+  exportZonaSelected = new Set();
+  if ($('exportZonaBuscar')) $('exportZonaBuscar').value = '';
+  $('exportZonaError')?.classList.add('hidden');
+  $('exportPdfChoice')?.classList.add('hidden');
+  $('exportPdfFolios')?.classList.add('hidden');
+  $('exportPdfZona')?.classList.remove('hidden');
+  const hintZona = document.querySelector('#exportPdfZona .modal-text');
+  if (hintZona) {
+    hintZona.textContent = ambitoActual() === 'comunidad'
+      ? 'Marca las comunidades. Si marcas una, el PDF incluye 5 comunidades cercanas y las acomoda por cercanía. Si marcas varias, también las acomoda por cercanía.'
+      : 'Marca las localidades y colonias. Si marcas solo una, el PDF también incluye 5 localidades cercanas.';
+  }
+  renderExportZonaList();
+  $('exportZonaBuscar')?.focus();
+}
+
+async function exportarPorZona() {
+  const { elegidas, cercanas, zona } = zonasParaExportar();
+  const error = $('exportZonaError');
+  if (!elegidas.length) {
+    if (error) {
+      error.textContent = 'Selecciona al menos una localidad.';
+      error.classList.remove('hidden');
+    }
+    return;
+  }
+  const reportes = (await getReportesParaExportar()).filter((reporte) =>
+    zona.some((loc) => reporteEnLocalidad(reporte.colonia_comunidad, loc.nombre))
+  );
+  if (!reportes.length) {
+    if (error) {
+      error.textContent = 'No hay reportes en las localidades de esta zona.';
+      error.classList.remove('hidden');
+    }
+    return;
+  }
+  closeExportPdfModal();
+  const titulo = ambitoActual() === 'comunidad' && elegidas.length > 1
+    ? textoZonaPdf(zona, [])
+    : textoZonaPdf(elegidas, cercanas);
+  imprimirReportes(reportes, false, titulo, zona);
 }
 
 /* --------------------------------------------------------------------------
@@ -1072,6 +1392,7 @@ function activarVistaReportes() {
 
   const filterEl = $('filterEstatus');
   if (filterEl) filterEl.style.display = '';
+  if ($('filterAmbito')) $('filterAmbito').style.display = '';
   const pillEl = $('pillLamparas');
   if (pillEl) pillEl.style.display = '';
 
@@ -1094,6 +1415,7 @@ async function activarVistaSolicitudes() {
 
   const filterEl = $('filterEstatus');
   if (filterEl) filterEl.style.display = 'none';
+  if ($('filterAmbito')) $('filterAmbito').style.display = 'none';
   const pillEl = $('pillLamparas');
   if (pillEl) pillEl.style.display = 'none';
 
@@ -1126,7 +1448,8 @@ async function cargarListado({ reset = false } = {}) {
       return;
     }
     const estatus = $('filterEstatus')?.value || 'sin_atender';
-    const page = await listReportesPage({ estatus, texto, limit, offset });
+    const ambito = $('filterAmbito')?.value || 'todos';
+    const page = await listReportesPage({ estatus, texto, ambito, limit, offset });
     if (token !== cargaToken) return;
     renderTable(page.rows, {
       paged: true,
@@ -1149,6 +1472,7 @@ function applyFilterAndRender() {
 function filtrarReportesEnMemoria() {
   const query = ($('searchInput')?.value || '').trim().toLowerCase();
   const filtro = $('filterEstatus')?.value || 'sin_atender';
+  const ambito = $('filterAmbito')?.value || 'todos';
 
   let filtered = allReportes;
   if (busquedaAvanzadaActiva) {
@@ -1162,6 +1486,13 @@ function filtrarReportesEnMemoria() {
       const atendido = isAtendido(r.estatus);
       if (filtro === 'atendido') return atendido;
       return !atendido;
+    });
+  }
+
+  if (ambito === 'comunidad' || ambito === 'localidad') {
+    filtered = filtered.filter((r) => {
+      const comunidad = String(r.tipo_localidad || '').trim().toLowerCase() === 'comunidad';
+      return ambito === 'comunidad' ? comunidad : !comunidad;
     });
   }
 
@@ -1284,6 +1615,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   attachInputNormalizers(document);
 
   $('searchInput')?.addEventListener('input', applyFilterAndRender);
+  $('filterAmbito')?.addEventListener('change', applyFilterAndRender);
   $('filterEstatus')?.addEventListener('change', applyFilterAndRender);
 
   const limpiarBusquedaAvanzada = () => {
@@ -1301,6 +1633,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     $('vistaReportes')?.classList.remove('hidden');
     $('vistaSolicitudes')?.classList.add('hidden');
     if ($('filterEstatus')) $('filterEstatus').style.display = '';
+    if ($('filterAmbito')) $('filterAmbito').style.display = '';
     if ($('pillLamparas')) $('pillLamparas').style.display = '';
     if ($('lblToggleVista')) $('lblToggleVista').textContent = 'Solicitudes';
     if ($('pageViewTitle')) $('pageViewTitle').textContent = 'Registro de Reportes';
@@ -1401,16 +1734,6 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (url) window.location.href = url;
   });
 
-  $('modalAtendido')?.addEventListener('click', (e) => {
-    if (e.target === $('modalAtendido')) closeAttendModal();
-  });
-  $('modalOpcionesAtendido')?.addEventListener('click', (e) => {
-    if (e.target === $('modalOpcionesAtendido')) closeOpcionesModal();
-  });
-  $('modalDetalleReporte')?.addEventListener('click', (e) => {
-    if (e.target === $('modalDetalleReporte')) closeDetalleModal();
-  });
-
   $('btnNuevoReporte')?.addEventListener('click', () => {
     $('modalTipoReporte')?.classList.remove('hidden');
   });
@@ -1431,19 +1754,6 @@ window.addEventListener('DOMContentLoaded', async () => {
     window.location.href = 'solicitudes-lamparas.html';
   });
   $('btnCerrarTipoReporteX')?.addEventListener('click', closeTipoReporteModal);
-  $('modalTipoReporte')?.addEventListener('click', (e) => {
-    if (e.target === $('modalTipoReporte')) closeTipoReporteModal();
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if (!$('modalAtendido')?.classList.contains('hidden')) closeAttendModal();
-      if (!$('modalOpcionesAtendido')?.classList.contains('hidden')) closeOpcionesModal();
-      if (!$('modalDetalleReporte')?.classList.contains('hidden')) closeDetalleModal();
-      if (!$('modalTipoReporte')?.classList.contains('hidden')) closeTipoReporteModal();
-      if (!$('modalExportPdf')?.classList.contains('hidden')) closeExportPdfModal();
-    }
-  });
 
   $('btnExportPdf')?.addEventListener('click', openExportPdfModal);
   $('btnCerrarExportPdfX')?.addEventListener('click', closeExportPdfModal);
@@ -1455,6 +1765,37 @@ window.addEventListener('DOMContentLoaded', async () => {
     $('exportPdfChoice')?.classList.remove('hidden');
   });
   $('btnExportFoliosConfirmar')?.addEventListener('click', exportarFoliosSeleccionados);
+  $('btnExportZona')?.addEventListener('click', openExportZonaStep);
+  $('btnExportZonaVolver')?.addEventListener('click', () => {
+    $('exportZonaError')?.classList.add('hidden');
+    $('exportPdfZona')?.classList.add('hidden');
+    $('exportPdfChoice')?.classList.remove('hidden');
+  });
+  $('btnExportZonaConfirmar')?.addEventListener('click', exportarPorZona);
+  $('exportZonaBuscar')?.addEventListener('input', renderExportZonaList);
+  $('exportZonaSelectAll')?.addEventListener('change', (e) => {
+    const marcar = e.target.checked;
+    zonasVisibles().forEach((loc) => {
+      if (marcar) exportZonaSelected.add(loc.id);
+      else exportZonaSelected.delete(loc.id);
+    });
+    $('exportZonaError')?.classList.add('hidden');
+    renderExportZonaList();
+  });
+  $('exportZonaList')?.addEventListener('change', (e) => {
+    const input = e.target.closest('.export-zona-check');
+    if (!input) return;
+    if (input.checked) exportZonaSelected.add(input.value);
+    else exportZonaSelected.delete(input.value);
+    $('exportZonaError')?.classList.add('hidden');
+    updateExportZonaCount();
+    const lista = zonasVisibles();
+    const selectAll = $('exportZonaSelectAll');
+    if (selectAll) {
+      selectAll.checked = lista.length > 0 && lista.every((loc) => exportZonaSelected.has(loc.id));
+      selectAll.indeterminate = !selectAll.checked && lista.some((loc) => exportZonaSelected.has(loc.id));
+    }
+  });
   $('exportFolioBuscar')?.addEventListener('input', renderExportFolioList);
   $('exportFolioSelectAll')?.addEventListener('change', (e) => {
     const marcar = e.target.checked;
@@ -1480,18 +1821,10 @@ window.addEventListener('DOMContentLoaded', async () => {
       selectAll.indeterminate = !selectAll.checked && lista.some((r) => exportFolioSelected.has(reporteExportId(r)));
     }
   });
-  $('modalExportPdf')?.addEventListener('click', (e) => {
-    if (e.target === $('modalExportPdf')) closeExportPdfModal();
-  });
-
-  // Botón: Generar informe estadístico
   $('btnGenerarInforme')?.addEventListener('click', openModalInforme);
   $('btnCerrarInformeX')?.addEventListener('click', closeModalInforme);
   $('btnCancelarInforme')?.addEventListener('click', closeModalInforme);
   $('btnConfirmarInforme')?.addEventListener('click', generarInforme);
-  $('modalGenerarInforme')?.addEventListener('click', (e) => {
-    if (e.target === $('modalGenerarInforme')) closeModalInforme();
-  });
 
   // Sidebar: Google Sheets → navega a personal.html
   $('btnSidebarGoogleSheets')?.addEventListener('click', () => {

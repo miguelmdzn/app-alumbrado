@@ -560,15 +560,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Modales de detalle y confirmación de eliminación
   $('btnCerrarDetalleEvidenciaX')?.addEventListener('click', closeDetalleEvidenciaModal);
   $('btnCerrarDetalleEvidencia')?.addEventListener('click', closeDetalleEvidenciaModal);
-  $('modalDetalleEvidencia')?.addEventListener('click', (e) => {
-    if (e.target === $('modalDetalleEvidencia')) closeDetalleEvidenciaModal();
-  });
 
   $('btnEliminarEvidenciaNo')?.addEventListener('click', closeEliminarEvidenciaModal);
   $('btnEliminarEvidenciaSi')?.addEventListener('click', confirmEliminarEvidencia);
-  $('modalEliminarEvidencia')?.addEventListener('click', (e) => {
-    if (e.target === $('modalEliminarEvidencia')) closeEliminarEvidenciaModal();
-  });
 
   // Botón lateral: Google Sheets
   $('btnSidebarGoogleSheets')?.addEventListener('click', () => {

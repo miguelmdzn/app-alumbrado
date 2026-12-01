@@ -166,6 +166,12 @@
                     autocapitalize="off" spellcheck="false" placeholder="Buscar por folio, nombre, calle..."
                     class="field-input" role="searchbox">
                 </div>
+                <select id="filterAmbito" class="field-select records-status-select dash-select"
+                  aria-label="Mostrar comunidades o localidades">
+                  <option value="todos" selected>TODAS</option>
+                  <option value="comunidad">COMUNIDADES</option>
+                  <option value="localidad">LOCALIDADES</option>
+                </select>
                 <select id="filterEstatus" class="field-select records-status-select dash-select"
                   aria-label="Mostrar reportes por estatus">
                   <option value="sin_atender" selected>SIN ATENDER</option>
@@ -198,14 +204,13 @@
               <table class="records-table">
                 <thead>
                   <tr>
-                    <th>Folio</th>
-                    <th>Fecha</th>
-
-                    <th>Solicitante</th>
-                    <th>Ubicación</th>
-                    <th>Localidad / Colonia</th>
-                    <th>Teléfono</th>
-                    <th class="td-center">Acciones</th>
+                    <th>FOLIO</th>
+                    <th>FECHA</th>
+                    <th>SOLICITANTE</th>
+                    <th>UBICACIÓN</th>
+                    <th>LOCALIDAD / COLONIA</th>
+                    <th>TELÉFONO</th>
+                    <th class="td-center">ACCIONES</th>
                   </tr>
                 </thead>
                 <tbody id="reportesTableBody">
@@ -251,6 +256,7 @@
                 <h1 class="doc-title-reportes">REGISTRO DE REPORTES</h1>
                 <div class="doc-subtitle-reportes">Alumbrado Público &nbsp;|&nbsp; Fecha: <span id="printDate"></span>
                 </div>
+                <div class="doc-subtitle-reportes" id="printZona"></div>
               </div>
               <div class="doc-header-right">
                 <div class="doc-total-reportes" id="printTotalSummary">Total: 0 reportes (0 de días anteriores, 0 del
@@ -280,10 +286,11 @@
       </div>
 
       <div id="exportPdfChoice">
-        <p class="modal-text">Elige si quieres incluir todos los reportes de la vista actual o solo algunos folios.</p>
+        <p class="modal-text">Elige si quieres incluir todos los reportes de la vista actual, solo algunos folios o una zona.</p>
         <div class="modal-actions tipo-reporte-choices">
           <button type="button" class="btn btn-primary" id="btnExportTodos">Exportar todos</button>
           <button type="button" class="btn btn-secondary" id="btnExportCiertos">Ciertos folios</button>
+          <button type="button" class="btn btn-secondary" id="btnExportZona">Generar por zona</button>
         </div>
       </div>
 
@@ -303,6 +310,26 @@
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" id="btnExportFoliosVolver">Volver</button>
           <button type="button" class="btn btn-primary" id="btnExportFoliosConfirmar">Exportar seleccionados</button>
+        </div>
+      </div>
+
+      <div id="exportPdfZona" class="hidden">
+        <p class="modal-text">Marca las localidades y colonias. Si marcas solo una, el PDF también incluye 5 localidades cercanas.</p>
+        <input type="text" id="exportZonaBuscar" class="field-input"
+          placeholder="Buscar localidad o colonia..." autocomplete="off">
+        <div class="export-folio-tools">
+          <label class="export-folio-select-all">
+            <input type="checkbox" id="exportZonaSelectAll">
+            <span>Seleccionar visibles</span>
+          </label>
+          <span class="export-folio-count" id="exportZonaCount">0 seleccionadas</span>
+        </div>
+        <div id="exportZonaList" class="export-folio-list"></div>
+        <p class="export-zona-note" id="exportZonaCercanas"></p>
+        <p class="export-folio-error hidden" id="exportZonaError">Selecciona al menos una localidad.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="btnExportZonaVolver">Volver</button>
+          <button type="button" class="btn btn-primary" id="btnExportZonaConfirmar">Generar PDF</button>
         </div>
       </div>
     </div>

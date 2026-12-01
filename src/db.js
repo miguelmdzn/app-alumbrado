@@ -119,6 +119,7 @@ export {
   updateLocalidad,
   deleteLocalidad,
   findOrCreateLocalidad,
+  sembrarCatalogoLocalidades,
 } from './database/repositories/localidades.js';
 
 // ---- Repositorio: lámparas LED instaladas en campo --------------------------

@@ -2097,6 +2097,35 @@ body.is-admin .admin-only-delete {
   font-weight: 600;
 }
 
+.export-zona-note {
+  margin: 0 0 12px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.export-zona-note:empty {
+  display: none;
+}
+
+.export-zona-group {
+  padding: 8px 12px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: #F8FAFC;
+}
+
+.export-zona-tipo {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748B;
+  white-space: nowrap;
+}
+
 .td-coord {
   white-space: nowrap;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -2916,6 +2945,18 @@ body.is-admin .admin-only-delete {
   width: 21%;
 }
 
+.print-reports-table.print-por-localidad .th-folio {
+  width: 13%;
+}
+
+.print-reports-table.print-por-localidad .th-domicilio {
+  width: 23%;
+}
+
+.print-reports-table.print-por-localidad .th-falla {
+  width: 19.5%;
+}
+
 .print-reports-table td {
   padding: 6px 7px;
   vertical-align: top;
@@ -3033,6 +3074,8 @@ body.is-admin .admin-only-delete {
   border-radius: 3px;
   border: 1px solid #CBD5E1;
   line-height: 1.2;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
 .print-status-tag-espera {

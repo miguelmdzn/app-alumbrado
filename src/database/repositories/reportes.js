@@ -257,22 +257,34 @@ function rangoReporte(a, b) {
   return String(a.folio || '').localeCompare(String(b.folio || ''));
 }
 
-function filtroReporte({ estatus = 'sin_atender', texto = '' } = {}) {
+function esComunidad(tipo) {
+  return String(tipo || '').trim().toLowerCase() === 'comunidad';
+}
+
+function filtroReporte({ estatus = 'sin_atender', texto = '', ambito = 'todos' } = {}) {
   const like = texto.trim() ? likeParam(texto) : '';
   const modo = estatus === 'atendido' ? 'atendido' : (estatus === 'todos' ? 'todos' : 'sin_atender');
+  const zona = ambito === 'comunidad' || ambito === 'localidad' ? ambito : 'todos';
   return {
     whereSql: `(
         $1 = 'todos'
         OR ($1 = 'atendido' AND lower(trim(IFNULL(estatus, ''))) IN ('atendido', 'atendida'))
         OR ($1 = 'sin_atender' AND lower(trim(IFNULL(estatus, ''))) NOT IN ('atendido', 'atendida'))
       ) AND (
-        $2 = '' OR ${sqlLike(CAMPOS_REPORTE, 3)}
+        $2 = 'todos'
+        OR ($2 = 'comunidad' AND lower(trim(IFNULL(tipo_localidad, ''))) = 'comunidad')
+        OR ($2 = 'localidad' AND lower(trim(IFNULL(tipo_localidad, ''))) <> 'comunidad')
+      ) AND (
+        $3 = '' OR ${sqlLike(CAMPOS_REPORTE, 4)}
       )`,
-    params: [modo, like ? '1' : '', ...CAMPOS_REPORTE.map(() => like || '%')],
+    params: [modo, zona, like ? '1' : '', ...CAMPOS_REPORTE.map(() => like || '%')],
     idbFilter: (r) => {
       const atendido = esAtendido(r.estatus);
       if (modo === 'atendido' && !atendido) return false;
       if (modo === 'sin_atender' && atendido) return false;
+      const comunidad = esComunidad(r.tipo_localidad);
+      if (zona === 'comunidad' && !comunidad) return false;
+      if (zona === 'localidad' && comunidad) return false;
       const q = texto.trim().toLowerCase();
       if (!q) return true;
       return CAMPOS_REPORTE.some((campo) => String(r[campo] || '').toLowerCase().includes(q));

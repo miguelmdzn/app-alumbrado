@@ -105,6 +105,11 @@ export async function idbPut(storeName, record) {
     const db = await getIDB();
     const tx = db.transaction(storeName, 'readwrite');
     tx.objectStore(storeName).put(record);
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
     return true;
   } catch (err) {
     console.warn(`[IDB] put ${storeName}:`, err);
@@ -198,6 +203,13 @@ export async function initDatabase() {
   if (_sqliteReady) {
     const { runMigrations } = await import('./migrations.js');
     await runMigrations(_sqliteConn);
+  } else {
+    try {
+      const { sembrarCatalogoLocalidades } = await import('./repositories/localidades.js');
+      await sembrarCatalogoLocalidades();
+    } catch (err) {
+      console.warn('[DB] No se pudo sembrar el catálogo de localidades:', err);
+    }
   }
 
   return { sqlite: _sqliteReady, dbName: DB_NAME };

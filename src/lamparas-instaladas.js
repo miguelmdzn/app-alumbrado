@@ -332,16 +332,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Cerrar detalle
   $('btnCerrarDetalleLamparaX')?.addEventListener('click', closeDetalle);
   $('btnCerrarDetalleLampara')?.addEventListener('click', closeDetalle);
-  $('modalDetalleLampara')?.addEventListener('click', (e) => {
-    if (e.target === $('modalDetalleLampara')) closeDetalle();
-  });
 
-  // Eliminar
   $('btnEliminarLamparaNo')?.addEventListener('click', closeDeleteConfirm);
   $('btnEliminarLamparaSi')?.addEventListener('click', confirmDelete);
-  $('modalEliminarLampara')?.addEventListener('click', (e) => {
-    if (e.target === $('modalEliminarLampara')) closeDeleteConfirm();
-  });
 
   // Toast close
   $('toastClose')?.addEventListener('click', () => {

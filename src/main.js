@@ -1124,9 +1124,6 @@ function aplicarReporteVinculado(r) {
 $('btnVincularReporte')?.addEventListener('click', abrirVincular);
 $('btnVincularCancelar')?.addEventListener('click', cerrarVincular);
 $('btnVincularCerrar')?.addEventListener('click', cerrarVincular);
-$('modalVincularReporte')?.addEventListener('click', (e) => {
-  if (e.target === $('modalVincularReporte')) cerrarVincular();
-});
 $('vincularBusqueda')?.addEventListener('input', () => {
   clearTimeout(timerVincular);
   timerVincular = setTimeout(buscarReportesVincular, 200);

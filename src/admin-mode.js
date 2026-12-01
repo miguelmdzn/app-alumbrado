@@ -121,9 +121,6 @@ function ensureModals() {
   };
 
   document.getElementById('adminGateCancel').addEventListener('click', closeGate);
-  gate.addEventListener('click', (e) => {
-    if (e.target === gate) closeGate();
-  });
   ok.addEventListener('click', () => {
     if (isAdmin()) {
       setAdmin(false);
@@ -176,17 +173,12 @@ export function confirmPermanentDelete(message) {
       modal.classList.add('hidden');
       yes.removeEventListener('click', onYes);
       no.removeEventListener('click', onNo);
-      modal.removeEventListener('click', onBackdrop);
       resolve(value);
     };
     const onYes = () => finish(true);
     const onNo = () => finish(false);
-    const onBackdrop = (e) => {
-      if (e.target === modal) finish(false);
-    };
     yes.addEventListener('click', onYes);
     no.addEventListener('click', onNo);
-    modal.addEventListener('click', onBackdrop);
   });
 }
 

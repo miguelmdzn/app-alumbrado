@@ -12,6 +12,7 @@ import {
   saveLocalidad,
   updateLocalidad,
   deleteLocalidad,
+  sembrarCatalogoLocalidades,
 } from './db.js';
 
 import { attachInputNormalizers } from './normalizer.js';
@@ -123,6 +124,12 @@ function tipoLabel(tipo) {
   return tipo || '—';
 }
 
+function formatoCoord(valor) {
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return '—';
+  return n.toFixed(6);
+}
+
 function renderTable() {
   const tbody = $('localidadesTableBody');
   if (!tbody) return;
@@ -137,7 +144,7 @@ function renderTable() {
     const q = ($('searchLocalidades')?.value || '').trim();
     tbody.innerHTML = `
       <tr>
-        <td colspan="3" class="table-empty-row">
+        <td colspan="5" class="table-empty-row">
           ${q ? 'No se encontraron localidades con esa búsqueda.' : 'No hay localidades registradas aún.'}
         </td>
       </tr>
@@ -150,6 +157,8 @@ function renderTable() {
     <tr>
       <td><strong>${esc(r.nombre || '—')}</strong></td>
       <td><span class="badge-status ${r.tipo === 'Comunidad' ? 'badge-status-pendiente' : 'badge-status-atendido'}">${esc(tipoLabel(r.tipo))}</span></td>
+      <td class="td-coord">${esc(formatoCoord(r.lat))}</td>
+      <td class="td-coord">${esc(formatoCoord(r.lon))}</td>
       <td class="td-center">
         <div class="table-actions">
           <button type="button" class="btn-icon-action" data-ver="${esc(r.id)}" title="Ver detalle" aria-label="Ver">${EYE_ICON}</button>
@@ -177,12 +186,41 @@ function renderTable() {
 // ---------------------------------------------------------------------------
 // Modal crear / editar
 // ---------------------------------------------------------------------------
+function textoCoord(valor) {
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return '';
+  return String(n);
+}
+
+function coordsDelFormulario() {
+  const leer = (id) => {
+    const raw = ($(id)?.value || '').trim().replace(',', '.');
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : NaN;
+  };
+  const lat = leer('inputLatLocalidad');
+  const lon = leer('inputLonLocalidad');
+  if (Number.isNaN(lat) || Number.isNaN(lon)) {
+    return { error: 'Escribe coordenadas válidas. Ejemplo: 20.391322 y -101.181430.' };
+  }
+  if ((lat == null) !== (lon == null)) {
+    return { error: 'Escribe latitud y longitud, o deja las dos vacías.' };
+  }
+  if (lat != null && (lat < -90 || lat > 90 || lon < -180 || lon > 180)) {
+    return { error: 'La latitud va de -90 a 90 y la longitud de -180 a 180.' };
+  }
+  return { lat, lon };
+}
+
 function openCreateModal() {
   editingId = null;
   if ($('modalLocalidadTitle')) $('modalLocalidadTitle').textContent = 'Nueva Localidad';
   if ($('btnGuardarLocalidad')) $('btnGuardarLocalidad').textContent = 'Guardar';
   if ($('inputNombreLocalidad')) $('inputNombreLocalidad').value = '';
   if ($('selectTipoLocalidad')) $('selectTipoLocalidad').value = 'Cabecera municipal';
+  if ($('inputLatLocalidad')) $('inputLatLocalidad').value = '';
+  if ($('inputLonLocalidad')) $('inputLonLocalidad').value = '';
   $('modalLocalidad')?.classList.remove('hidden');
   refreshAdminDelete();
   $('inputNombreLocalidad')?.focus();
@@ -197,6 +235,8 @@ function openEditModal(id) {
   if ($('btnGuardarLocalidad')) $('btnGuardarLocalidad').textContent = 'Guardar cambios';
   if ($('inputNombreLocalidad')) $('inputNombreLocalidad').value = loc.nombre || '';
   if ($('selectTipoLocalidad')) $('selectTipoLocalidad').value = loc.tipo || 'Cabecera municipal';
+  if ($('inputLatLocalidad')) $('inputLatLocalidad').value = textoCoord(loc.lat);
+  if ($('inputLonLocalidad')) $('inputLonLocalidad').value = textoCoord(loc.lon);
   $('modalLocalidad')?.classList.remove('hidden');
   refreshAdminDelete();
   $('inputNombreLocalidad')?.focus();
@@ -236,6 +276,14 @@ function openDetalleModal(id) {
       <div class="detail-item">
         <span class="detail-label">Tipo</span>
         <span class="detail-value">${esc(tipoLabel(loc.tipo))}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Latitud</span>
+        <span class="detail-value">${esc(formatoCoord(loc.lat))}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Longitud</span>
+        <span class="detail-value">${esc(formatoCoord(loc.lon))}</span>
       </div>
       <div class="detail-item">
         <span class="detail-label">Creado</span>
@@ -285,20 +333,25 @@ async function guardarLocalidad(e) {
 
   const nombre = ($('inputNombreLocalidad')?.value || '').trim().toUpperCase();
   const tipo   = $('selectTipoLocalidad')?.value || 'Cabecera municipal';
+  const coords = coordsDelFormulario();
 
   if (!nombre) {
     $('inputNombreLocalidad')?.focus();
+    return;
+  }
+  if (coords.error) {
+    showToast('error', coords.error);
     return;
   }
 
   try {
     const isEdit = !!editingId;
     if (editingId) {
-      const updated = await updateLocalidad(editingId, { nombre, tipo });
+      const updated = await updateLocalidad(editingId, { nombre, tipo, lat: coords.lat, lon: coords.lon });
       const idx = allLocalidades.findIndex((r) => r.id === editingId);
       if (idx >= 0) allLocalidades[idx] = { ...allLocalidades[idx], ...updated };
     } else {
-      const saved = await saveLocalidad({ nombre, tipo });
+      const saved = await saveLocalidad({ nombre, tipo, lat: coords.lat, lon: coords.lon });
       // Verificar si ya existía (INSERT OR IGNORE podría no insertar)
       if (!allLocalidades.find((r) => r.id === saved.id)) {
         allLocalidades.push(saved);
@@ -324,6 +377,12 @@ window.addEventListener('DOMContentLoaded', async () => {
     console.warn('[comunidades-colonias] Error al conectar BD:', err);
   }
 
+  try {
+    await sembrarCatalogoLocalidades();
+  } catch (err) {
+    console.warn('[comunidades-colonias] No se pudo cargar el catálogo de Valle de Santiago:', err);
+  }
+
   await cargarLocalidades();
   attachInputNormalizers(document);
 
@@ -347,31 +406,11 @@ window.addEventListener('DOMContentLoaded', async () => {
   $('formLocalidad')?.addEventListener('submit', guardarLocalidad);
   $('btnCancelarLocalidad')?.addEventListener('click', closeLocalidadModal);
   $('btnCerrarModalLocalidadX')?.addEventListener('click', closeLocalidadModal);
-  $('modalLocalidad')?.addEventListener('click', (e) => {
-    if (e.target === $('modalLocalidad')) closeLocalidadModal();
-  });
 
-  // Modal detalle
   $('btnCerrarDetalleLoc')?.addEventListener('click', closeDetalleModal);
   $('btnCerrarDetalleLocX')?.addEventListener('click', closeDetalleModal);
-  $('modalDetalleLocalidad')?.addEventListener('click', (e) => {
-    if (e.target === $('modalDetalleLocalidad')) closeDetalleModal();
-  });
 
-  // Modal eliminar
   $('btnCancelarEliminarLoc')?.addEventListener('click', closeEliminarModal);
   $('btnConfirmarEliminarLoc')?.addEventListener('click', confirmarEliminar);
-  $('modalEliminarLocalidad')?.addEventListener('click', (e) => {
-    if (e.target === $('modalEliminarLocalidad')) closeEliminarModal();
-  });
-
-  // Cerrar modales con Escape
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if (!$('modalLocalidad')?.classList.contains('hidden')) closeLocalidadModal();
-      if (!$('modalDetalleLocalidad')?.classList.contains('hidden')) closeDetalleModal();
-      if (!$('modalEliminarLocalidad')?.classList.contains('hidden')) closeEliminarModal();
-    }
-  });
 });
 

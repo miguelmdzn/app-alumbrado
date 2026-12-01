@@ -523,25 +523,5 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   $('btnEliminarDiaNo')?.addEventListener('click', closeModalEliminar);
   $('btnEliminarDiaSi')?.addEventListener('click', confirmEliminar);
-
-  // Cerrar al hacer clic en el backdrop
-  $('modalDiaInhabil')?.addEventListener('click', (e) => {
-    if (e.target === $('modalDiaInhabil')) closeModalDia();
-  });
-  $('modalDetalleDia')?.addEventListener('click', (e) => {
-    if (e.target === $('modalDetalleDia')) closeModalDetalle();
-  });
-  $('modalEliminarDia')?.addEventListener('click', (e) => {
-    if (e.target === $('modalEliminarDia')) closeModalEliminar();
-  });
-
-  // Cerrar con Escape
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if (!$('modalDiaInhabil')?.classList.contains('hidden')) closeModalDia();
-      if (!$('modalDetalleDia')?.classList.contains('hidden')) closeModalDetalle();
-      if (!$('modalEliminarDia')?.classList.contains('hidden')) closeModalEliminar();
-    }
-  });
 });
 

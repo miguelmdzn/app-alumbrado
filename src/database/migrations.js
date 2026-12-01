@@ -513,6 +513,24 @@ const MIGRATIONS = [
   },
 
   // -------------------------------------------------------------------------
+  // v21 — Coordenadas y localidades de Valle de Santiago que aún no están.
+  // -------------------------------------------------------------------------
+  {
+    version: 21,
+    name: 'localidades_coordenadas_valle',
+    run: agregarCoordenadasLocalidades,
+  },
+
+  // -------------------------------------------------------------------------
+  // v22 — Permite dos localidades con el mismo nombre cuando el punto es otro.
+  // -------------------------------------------------------------------------
+  {
+    version: 22,
+    name: 'localidades_mismo_nombre_distinto_punto',
+    run: permitirLocalidadesMismoNombre,
+  },
+
+  // -------------------------------------------------------------------------
   // → PLANTILLA para futuras tablas — copiar y ajustar
   //
   // {
@@ -535,6 +553,33 @@ async function tablaExiste(conn, nombre) {
     [nombre]
   );
   return Array.isArray(rows) && rows.length > 0;
+}
+
+async function agregarCoordenadasLocalidades(conn) {
+  if (!(await tablaTieneColumna(conn, 'localidades', 'lat'))) {
+    await conn.execute('ALTER TABLE localidades ADD COLUMN lat REAL;');
+  }
+  if (!(await tablaTieneColumna(conn, 'localidades', 'lon'))) {
+    await conn.execute('ALTER TABLE localidades ADD COLUMN lon REAL;');
+  }
+  const { sembrarCatalogoLocalidades } = await import('./repositories/localidades.js');
+  await sembrarCatalogoLocalidades();
+}
+
+async function permitirLocalidadesMismoNombre(conn) {
+  await conn.execute('DROP INDEX IF EXISTS idx_localidades_nombre_tipo;');
+  await conn.execute(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_localidades_nombre_tipo_sin_coord
+      ON localidades (nombre, tipo)
+      WHERE lat IS NULL OR lon IS NULL
+  `);
+  await conn.execute(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_localidades_nombre_tipo_coord
+      ON localidades (nombre, tipo, lat, lon)
+      WHERE lat IS NOT NULL AND lon IS NOT NULL
+  `);
+  const { sembrarCatalogoLocalidades } = await import('./repositories/localidades.js');
+  await sembrarCatalogoLocalidades();
 }
 
 async function tablaTieneColumna(conn, nombre, columna) {

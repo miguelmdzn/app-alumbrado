@@ -294,9 +294,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('btnEditarAtencionDetalle')?.addEventListener('click', () => {
     if (detalleId) window.location.href = editUrl(detalleId);
   });
-  $('modalDetalleAtencion')?.addEventListener('click', (e) => {
-    if (e.target === $('modalDetalleAtencion')) closeDetalle();
-  });
 
   try {
     await initDatabase();

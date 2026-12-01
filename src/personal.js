@@ -497,21 +497,6 @@ window.addEventListener('DOMContentLoaded', async () => {
   $('btnCerrarDetallePersonalX')?.addEventListener('click', () => $('modalDetallePersonal')?.classList.add('hidden'));
   $('btnEliminarSi')?.addEventListener('click', confirmEliminar);
 
-  $('modalPersonal')?.addEventListener('click', (e) => {
-    if (e.target === $('modalPersonal')) closeModalPersonal();
-  });
-  $('modalEliminarPersonal')?.addEventListener('click', (e) => {
-    if (e.target === $('modalEliminarPersonal')) closeModalEliminar();
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if (!$('modalPersonal')?.classList.contains('hidden')) closeModalPersonal();
-      if (!$('modalEliminarPersonal')?.classList.contains('hidden')) closeModalEliminar();
-      if (!$('modalGoogleSheets')?.classList.contains('hidden')) closeModalGoogleSheets();
-    }
-  });
-
   // Modal Google Sheets (desde el botón en la barra lateral fija)
   $('btnSidebarGoogleSheets')?.addEventListener('click', openModalGoogleSheets);
   $('btnCerrarSheetsModal')?.addEventListener('click', closeModalGoogleSheets);
@@ -524,10 +509,6 @@ window.addEventListener('DOMContentLoaded', async () => {
       openModalGoogleSheets();
     }
   } catch {}
-
-  $('modalGoogleSheets')?.addEventListener('click', (e) => {
-    if (e.target === $('modalGoogleSheets')) closeModalGoogleSheets();
-  });
 
   // Guardar configuración de Google Apps Script en Rust (Credential Manager)
   $('btnGuardarGasConfig')?.addEventListener('click', async () => {

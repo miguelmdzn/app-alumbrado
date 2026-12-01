@@ -351,12 +351,6 @@ document.addEventListener('DOMContentLoaded', () => {
     actualizar();
   });
   $('btnCerrarVista').addEventListener('click', () => $('modalVista').classList.add('hidden'));
-  $('modalVista').addEventListener('click', (event) => {
-    if (event.target === $('modalVista')) $('modalVista').classList.add('hidden');
-  });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') $('modalVista').classList.add('hidden');
-  });
   $('ajusteX').addEventListener('input', aplicarAjuste);
   $('ajusteY').addEventListener('input', aplicarAjuste);
 });

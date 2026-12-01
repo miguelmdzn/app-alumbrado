@@ -30,8 +30,8 @@
         <!-- Encabezado -->
         <header class="app-top-nav">
           <div class="nav-title-group">
-            <h1 class="app-title">Comunidades y Colonias</h1>
-            <p class="app-desc">Catálogo de localidades del municipio (colonias y comunidades / rancherías).</p>
+            <h1 class="app-title">COMUNIDADES Y COLONIAS</h1>
+            
           </div>
           <div class="nav-actions">
             <button type="button" class="btn btn-primary btn-nav-link" id="btnNuevaLocalidad">
@@ -70,6 +70,8 @@
                 <tr>
                   <th>Nombre</th>
                   <th>Tipo</th>
+                  <th>Latitud</th>
+                  <th>Longitud</th>
                   <th class="td-center">Acciones</th>
                 </tr>
               </thead>
@@ -106,6 +108,16 @@
               <option value="Cabecera municipal">CABECERA MUNICIPAL (VALLE DE SANTIAGO)</option>
               <option value="Comunidad">COMUNIDAD / RANCHO</option>
             </select>
+          </label>
+          <label class="field col-2">
+            <span class="field-label">Latitud</span>
+            <input type="text" id="inputLatLocalidad" class="field-input" inputmode="decimal"
+              data-keep-case="true" placeholder="20.391322" autocomplete="off">
+          </label>
+          <label class="field col-2">
+            <span class="field-label">Longitud</span>
+            <input type="text" id="inputLonLocalidad" class="field-input" inputmode="decimal"
+              data-keep-case="true" placeholder="-101.181430" autocomplete="off">
           </label>
         </div>
         <div class="modal-actions">

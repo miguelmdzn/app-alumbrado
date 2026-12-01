@@ -16,20 +16,37 @@ import {
   generateUUID,
 } from '../core.js';
 import { queryPage, likeParam, sqlLike } from '../page.js';
+import { LOCALIDADES_VALLE } from '../../data/localidades-valle.js';
 
 const TABLE = 'localidades';
+
+export function normNombreLocalidad(nombre) {
+  return String(nombre || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 // ---------------------------------------------------------------------------
 // Mapper: normalización de datos
 // ---------------------------------------------------------------------------
 function toRecord(data, id) {
-  return {
+  const record = {
     id,
     nombre: (data.nombre || '').trim().toUpperCase(),
     tipo: (data.tipo || 'Cabecera municipal').trim(),
     created_at: data.created_at || new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
+  const lat = Number(data.lat);
+  const lon = Number(data.lon);
+  if (Number.isFinite(lat) && Number.isFinite(lon)) {
+    record.lat = lat;
+    record.lon = lon;
+  }
+  return record;
 }
 
 // ---------------------------------------------------------------------------
@@ -105,9 +122,17 @@ export async function saveLocalidad(data) {
   if (isSQLiteReady()) {
     try {
       await getSQLite().execute(
-        `INSERT OR IGNORE INTO ${TABLE} (id, nombre, tipo, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5);`,
-        [record.id, record.nombre, record.tipo, record.created_at, record.updated_at]
+        `INSERT OR IGNORE INTO ${TABLE} (id, nombre, tipo, lat, lon, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7);`,
+        [
+          record.id,
+          record.nombre,
+          record.tipo,
+          record.lat ?? null,
+          record.lon ?? null,
+          record.created_at,
+          record.updated_at,
+        ]
       );
     } catch (err) {
       console.error('[localidades] Error al guardar en SQLite:', err);
@@ -121,16 +146,24 @@ export async function saveLocalidad(data) {
 /**
  * Actualiza una localidad existente por su ID
  */
+function coordenadaOpcional(valor) {
+  if (valor == null || valor === '') return null;
+  const n = Number(valor);
+  return Number.isFinite(n) ? n : null;
+}
+
 export async function updateLocalidad(id, data) {
   const nombre = (data.nombre || '').trim().toUpperCase();
   const tipo   = (data.tipo || 'Cabecera municipal').trim();
+  const lat = coordenadaOpcional(data.lat);
+  const lon = coordenadaOpcional(data.lon);
   const updated = new Date().toISOString();
 
   if (isSQLiteReady()) {
     try {
       await getSQLite().execute(
-        `UPDATE ${TABLE} SET nombre = $1, tipo = $2, updated_at = $3 WHERE id = $4;`,
-        [nombre, tipo, updated, id]
+        `UPDATE ${TABLE} SET nombre = $1, tipo = $2, lat = $3, lon = $4, updated_at = $5 WHERE id = $6;`,
+        [nombre, tipo, lat, lon, updated, id]
       );
     } catch (err) {
       console.error('[localidades] Error al actualizar en SQLite:', err);
@@ -141,10 +174,10 @@ export async function updateLocalidad(id, data) {
   const all = await idbGetAll(TABLE);
   const existing = (all || []).find((r) => r.id === id);
   if (existing) {
-    await idbPut(TABLE, { ...existing, nombre, tipo, updated_at: updated });
+    await idbPut(TABLE, { ...existing, nombre, tipo, lat, lon, updated_at: updated });
   }
 
-  return { id, nombre, tipo, updated_at: updated };
+  return { id, nombre, tipo, lat, lon, updated_at: updated };
 }
 
 /**
@@ -200,6 +233,99 @@ export async function findOrCreateLocalidad(nombre, tipo) {
 
   // 3. No existe → insertar
   return saveLocalidad({ nombre: n, tipo: t });
+}
+
+async function actualizarCoordenadas(id, lat, lon) {
+  const updated = new Date().toISOString();
+  if (isSQLiteReady()) {
+    try {
+      await getSQLite().execute(
+        `UPDATE ${TABLE} SET lat = $1, lon = $2, updated_at = $3 WHERE id = $4;`,
+        [lat, lon, updated, id]
+      );
+    } catch (err) {
+      console.error('[localidades] Error al guardar coordenadas:', err);
+    }
+  }
+  const all = await idbGetAll(TABLE);
+  const existing = (all || []).find((r) => r.id === id);
+  if (existing) {
+    await idbPut(TABLE, { ...existing, lat, lon, updated_at: updated });
+  }
+}
+
+function tieneCoordenadas(row) {
+  return Number.isFinite(Number(row?.lat)) && Number.isFinite(Number(row?.lon));
+}
+
+/** Por debajo de esto se trata como el mismo punto, aunque las cifras no sean idénticas. */
+const MISMO_PUNTO_M = 1200;
+
+function distanciaMetros(aLat, aLon, bLat, bLon) {
+  const radio = 6371000;
+  const rad = Math.PI / 180;
+  const dLat = (bLat - aLat) * rad;
+  const dLon = (bLon - aLon) * rad;
+  const seno = Math.sin(dLat / 2) ** 2
+    + Math.cos(aLat * rad) * Math.cos(bLat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * radio * Math.asin(Math.min(1, Math.sqrt(seno)));
+}
+
+function esElMismoPunto(row, loc) {
+  if (!tieneCoordenadas(row)) return false;
+  return distanciaMetros(Number(row.lat), Number(row.lon), loc.lat, loc.lon) <= MISMO_PUNTO_M;
+}
+
+/**
+ * Inserta las localidades del catálogo de Valle de Santiago que aún no existen
+ * y completa latitud/longitud cuando el nombre ya está en la base.
+ */
+async function asegurarColumnasCoordenadas() {
+  if (!isSQLiteReady()) return;
+  const rows = await getSQLite().select(`SELECT name FROM pragma_table_info('localidades');`);
+  const columnas = new Set((rows || []).map((row) => row.name));
+  if (!columnas.has('lat')) {
+    await getSQLite().execute('ALTER TABLE localidades ADD COLUMN lat REAL;');
+  }
+  if (!columnas.has('lon')) {
+    await getSQLite().execute('ALTER TABLE localidades ADD COLUMN lon REAL;');
+  }
+}
+
+export async function sembrarCatalogoLocalidades() {
+  await asegurarColumnasCoordenadas();
+  const actuales = await getAllLocalidades();
+  const grupos = new Map();
+  for (const row of actuales) {
+    const key = `${normNombreLocalidad(row.nombre)}|${row.tipo || ''}`;
+    if (!key.startsWith('|')) {
+      if (!grupos.has(key)) grupos.set(key, []);
+      grupos.get(key).push(row);
+    }
+  }
+
+  let nuevas = 0;
+  let coords = 0;
+  for (const loc of LOCALIDADES_VALLE) {
+    const key = `${normNombreLocalidad(loc.nombre)}|${loc.tipo}`;
+    const lista = grupos.get(key) || [];
+    if (lista.some((row) => esElMismoPunto(row, loc))) continue;
+    const vacia = lista.find((row) => !tieneCoordenadas(row));
+    if (vacia) {
+      await actualizarCoordenadas(vacia.id, loc.lat, loc.lon);
+      vacia.lat = loc.lat;
+      vacia.lon = loc.lon;
+      coords += 1;
+      continue;
+    }
+    const saved = await saveLocalidad(loc);
+    lista.push(saved);
+    grupos.set(key, lista);
+    nuevas += 1;
+  }
+  if (nuevas || coords) {
+    console.info(`[localidades] Catálogo: ${nuevas} nuevas, ${coords} con coordenadas nuevas.`);
+  }
 }
 
 export async function listLocalidadesPage({ tipo = '', texto = '', limit = 10, offset = 0 } = {}) {
