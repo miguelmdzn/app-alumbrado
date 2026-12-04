@@ -15,8 +15,10 @@ import {
   initDatabase,
   deleteLamparaInstalada,
   listLamparasPage,
+  getAllLamparasInstaladas,
   getAllPersonal,
   getFullName,
+  loadMetadatos,
 } from './db.js';
 
 import { attachInputNormalizers } from './normalizer.js';
@@ -63,6 +65,31 @@ let lastFiltered = [];
 let allPersonal = [];
 let pendingDeleteId = null;
 let toastTimeout = null;
+let metadata = {
+  area: 'Alumbrado Público',
+  elab: '',
+  reviso: '',
+};
+
+function generateQrDataUrl(targetUrl) {
+  if (!targetUrl || typeof window.qrcode === 'undefined') return '';
+  try {
+    const q = window.qrcode(0, 'M');
+    q.addData(targetUrl);
+    q.make();
+    return q.createDataURL(5, 1);
+  } catch (e) {
+    try {
+      const q = window.qrcode(0, 'L');
+      q.addData(targetUrl);
+      q.make();
+      return q.createDataURL(5, 1);
+    } catch (err) {
+      console.warn('Error al generar código QR:', err);
+      return '';
+    }
+  }
+}
 
 /* --------------------------------------------------------------------------
    Paginador
@@ -300,6 +327,175 @@ async function confirmDelete() {
 }
 
 /* --------------------------------------------------------------------------
+   Exportar / imprimir por periodo
+   -------------------------------------------------------------------------- */
+function openExportModal() {
+  $('exportFechaError')?.classList.add('hidden');
+  $('modalExportPdf')?.classList.remove('hidden');
+  $('exportFechaInicio')?.focus();
+}
+
+function closeExportModal() {
+  $('modalExportPdf')?.classList.add('hidden');
+  $('exportFechaError')?.classList.add('hidden');
+}
+
+function showExportError(message) {
+  const error = $('exportFechaError');
+  if (!error) return;
+  error.textContent = message;
+  error.classList.remove('hidden');
+}
+
+function renderPhotoCell(foto, num) {
+  if (foto) {
+    return `<div class="photo-half"><img src="${foto}" alt="Foto ${num}"></div>`;
+  }
+  return `
+    <div class="photo-half">
+      <span class="photo-empty-caption">FOTO ${num}</span>
+      <span class="photo-empty-sub">(sin fotografía)</span>
+    </div>
+  `;
+}
+
+function renderCardLampara(r, index) {
+  const mapsUrl = r.enlace_maps || (r.latitud != null && r.longitud != null
+    ? `https://www.google.com/maps?q=${r.latitud},${r.longitud}`
+    : '');
+  const qrDataUrl = mapsUrl ? generateQrDataUrl(mapsUrl) : '';
+  const fechaCompleta = `${fd(r.fecha)}${r.hora ? ' ' + esc(r.hora) : ''}`;
+  const personalDisplay = resolvePersonalDisplay(r.personal_instalo);
+
+  const geoBlockHtml = (r.latitud != null || mapsUrl)
+    ? `
+      <div class="geo-card-block">
+        <div class="geo-card-coords">
+          <div class="geo-line"><strong>Lat:</strong> ${r.latitud != null ? Number(r.latitud).toFixed(6) : '—'}</div>
+          <div class="geo-line"><strong>Lon:</strong> ${r.longitud != null ? Number(r.longitud).toFixed(6) : '—'}</div>
+          ${r.altitud ? `<div class="geo-line"><strong>Alt:</strong> ${esc(r.altitud)}</div>` : ''}
+        </div>
+        ${qrDataUrl ? `
+        <div class="geo-qr-box">
+          <img src="${qrDataUrl}" alt="Código QR de ubicación">
+        </div>
+        <div class="geo-scan-note">Escanee el QR para abrir el mapa</div>` : ''}
+      </div>
+    `
+    : `<div class="geo-card-coords"><div class="geo-line">Sin geolocalización</div></div>`;
+
+  return `
+    <article class="report-card">
+      <header class="card-top">
+        <div class="card-folio-block">
+          <span>N.° ${index}</span>
+          <span>|</span>
+          <span>FOLIO ${esc(r.folio || 'S/F')}</span>
+        </div>
+        <span class="card-status-text">${esc(r.tipo_lampara || 'LED')}</span>
+      </header>
+      <div class="card-body-grid">
+        <div class="card-left-pane">
+          <div class="card-cell">
+            <span class="cell-caption">FECHA Y HORA DE INSTALACIÓN</span>
+            <span class="cell-data">${fechaCompleta || '—'}</span>
+          </div>
+          <div class="card-cell">
+            <span class="cell-caption">COLONIA O COMUNIDAD</span>
+            <span class="cell-data">${esc(r.colonia_comunidad || r.tipo_localidad || '—')}</span>
+          </div>
+          <div class="card-cell">
+            <span class="cell-caption">UBICACIÓN</span>
+            <span class="cell-data">${esc(r.ubicacion || '—')}</span>
+          </div>
+          <div class="card-cell">
+            <span class="cell-caption">GEOLOCALIZACIÓN</span>
+            ${geoBlockHtml}
+          </div>
+          <div class="card-cell">
+            <span class="cell-caption">PERSONAL QUE INSTALÓ</span>
+            <span class="cell-data">${esc(personalDisplay)}</span>
+          </div>
+          <div class="card-cell">
+            <span class="cell-caption">TIPO DE LOCALIDAD</span>
+            <span class="cell-data">${esc(r.tipo_localidad || '—')}</span>
+          </div>
+          <div class="card-cell card-cell-span2">
+            <span class="cell-caption">OBSERVACIONES</span>
+            <span class="cell-data">${esc(r.observaciones || '—')}</span>
+          </div>
+        </div>
+        <div class="card-right-pane">
+          <span class="photos-caption">FOTOGRAFÍAS</span>
+          <div class="photos-box-container">
+            ${renderPhotoCell(r.foto1, 1)}
+            ${renderPhotoCell(r.foto2, 2)}
+          </div>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderPrintLamparas(records, inicio, fin) {
+  const listEl = $('printList');
+  if (!listEl) return;
+
+  listEl.innerHTML = records.length
+    ? records.map((r, i) => renderCardLampara(r, i + 1)).join('')
+    : `<div class="empty-state"><div class="empty-state-title">No hay instalaciones de lámparas LED en este periodo.</div></div>`;
+
+  const conFotos = records.filter((r) => r.foto1 || r.foto2).length;
+  const conMapa = records.filter((r) => r.enlace_maps || (r.latitud != null && r.longitud != null)).length;
+  if ($('kTotal')) $('kTotal').textContent = records.length;
+  if ($('kFotos')) $('kFotos').textContent = conFotos;
+  if ($('kMapa')) $('kMapa').textContent = conMapa;
+
+  const periodo = inicio === fin ? fd(inicio) : `${fd(inicio)} – ${fd(fin)}`;
+  const areaName = metadata.area || 'Alumbrado Público';
+  if ($('topAreaText')) $('topAreaText').textContent = areaName.toUpperCase();
+  if ($('topDateText')) $('topDateText').textContent = periodo;
+  if ($('docSubtitle')) $('docSubtitle').textContent = `${areaName} · Periodo: ${periodo}`;
+  if ($('fElab')) $('fElab').textContent = metadata.elab || '—';
+  if ($('fReviso')) $('fReviso').textContent = metadata.reviso || '—';
+}
+
+async function exportarPorPeriodo(event) {
+  event.preventDefault();
+  const inicio = $('exportFechaInicio')?.value || '';
+  const fin = $('exportFechaFin')?.value || '';
+  if (!inicio || !fin) {
+    showExportError('Indica la fecha de inicio y la fecha de fin.');
+    return;
+  }
+  if (fin < inicio) {
+    showExportError('La fecha de inicio no puede ser posterior a la fecha de fin.');
+    return;
+  }
+
+  const btn = $('btnExportPdfConfirmar');
+  if (btn) btn.disabled = true;
+  try {
+    const todas = await getAllLamparasInstaladas();
+    const lista = todas
+      .filter((r) => r.fecha && r.fecha >= inicio && r.fecha <= fin)
+      .sort((a, b) => String((a.fecha || '') + (a.hora || '')).localeCompare(String((b.fecha || '') + (b.hora || ''))));
+    if (!lista.length) {
+      showExportError('No hay instalaciones de lámparas LED en ese periodo.');
+      return;
+    }
+    renderPrintLamparas(lista, inicio, fin);
+    closeExportModal();
+    window.print();
+  } catch (err) {
+    console.error(err);
+    showExportError('No se pudo preparar el documento.');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+/* --------------------------------------------------------------------------
    Inicialización
    -------------------------------------------------------------------------- */
 window.addEventListener('DOMContentLoaded', async () => {
@@ -318,6 +514,13 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
 
   try {
+    const loadedMeta = await loadMetadatos();
+    if (loadedMeta) metadata = { ...metadata, ...loadedMeta };
+  } catch (err) {
+    console.warn('Error al cargar metadatos:', err);
+  }
+
+  try {
     await cargarLamparas();
   } catch (err) {
     console.error('Error al cargar lámparas instaladas:', err);
@@ -328,6 +531,13 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   // Búsqueda en vivo
   $('searchInput')?.addEventListener('input', applyFilter);
+
+  $('btnExportPdf')?.addEventListener('click', openExportModal);
+  $('btnCerrarExportPdfX')?.addEventListener('click', closeExportModal);
+  $('btnExportPdfCancelar')?.addEventListener('click', closeExportModal);
+  $('formExportPdf')?.addEventListener('submit', exportarPorPeriodo);
+  $('exportFechaInicio')?.addEventListener('input', () => $('exportFechaError')?.classList.add('hidden'));
+  $('exportFechaFin')?.addEventListener('input', () => $('exportFechaError')?.classList.add('hidden'));
 
   // Cerrar detalle
   $('btnCerrarDetalleLamparaX')?.addEventListener('click', closeDetalle);

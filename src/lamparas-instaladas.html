@@ -7,6 +7,7 @@
   <title>Lámparas Instaladas - Alumbrado Público</title>
   <link rel="stylesheet" href="styles.css">
   <script src="entrada-dia.js"></script>
+  <script src="qrcode.min.js"></script>
   <script src="search-guard.js" defer></script>
   <script type="module" src="lamparas-instaladas.js" defer></script>
   <script type="module" src="admin-mode.js"></script>
@@ -15,7 +16,7 @@
 <body>
 
   <!-- Toast de notificaciones -->
-  <div id="toastNotification" class="toast-notification hidden" role="alert">
+  <div id="toastNotification" class="toast-notification hidden noprint" role="alert">
     <div class="toast-icon" id="toastIcon"></div>
     <span class="toast-message" id="toastMessage"></span>
     <button type="button" class="toast-close" id="toastClose" aria-label="Cerrar">&times;</button>
@@ -29,6 +30,8 @@
 
     <div class="app-main-content">
       <main class="app-container">
+
+        <div class="noprint">
 
         <header class="app-top-nav">
           <div class="nav-title-group">
@@ -44,7 +47,7 @@
               </svg>
               NUEVA INSTALACIÓN
             </a>
-            <button type="button" class="btn btn-primary btn-nav-link" id="btnExportPdf" onclick="window.print()">
+            <button type="button" class="btn btn-primary btn-nav-link" id="btnExportPdf">
               <svg class="btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="6 9 6 2 18 2 18 9"></polyline>
@@ -98,7 +101,77 @@
           <div id="tablePagination"></div>
         </section>
 
+        </div>
+
+        <section id="printDocument" class="print-only led-print">
+          <header class="doc-header">
+            <div class="doc-topbar">
+              <span class="doc-topbar-title">LÁMPARAS LED INSTALADAS | <span id="topAreaText">ALUMBRADO PÚBLICO</span></span>
+              <span class="doc-topbar-date">Periodo: <span id="topDateText">--/--/----</span></span>
+            </div>
+            <div class="doc-main-titles">
+              <h1 class="doc-title">REGISTRO DE LÁMPARAS LED INSTALADAS</h1>
+              <div class="doc-subtitle" id="docSubtitle">Alumbrado Público · Periodo: —</div>
+            </div>
+          </header>
+
+          <section class="kpi-banner">
+            <div class="kpi-column">
+              <span class="kpi-number" id="kTotal">0</span>
+              <span class="kpi-label">Instalaciones</span>
+            </div>
+            <div class="kpi-column">
+              <span class="kpi-number" id="kFotos">0</span>
+              <span class="kpi-label">Con fotografías</span>
+            </div>
+            <div class="kpi-column">
+              <span class="kpi-number" id="kMapa">0</span>
+              <span class="kpi-label">Con ubicación</span>
+            </div>
+          </section>
+
+          <div class="reports-container" id="printList"></div>
+
+          <footer class="doc-signatures">
+            <div class="signature-box">
+              <div class="signature-line"></div>
+              <span class="signature-title">ELABORÓ</span>
+              <span class="signature-name" id="fElab">—</span>
+            </div>
+            <div class="signature-box">
+              <div class="signature-line"></div>
+              <span class="signature-title">REVISÓ / VO. BO.</span>
+              <span class="signature-name" id="fReviso">—</span>
+            </div>
+          </footer>
+        </section>
+
       </main>
+    </div>
+  </div>
+
+  <div id="modalExportPdf" class="modal-overlay hidden noprint" role="dialog" aria-modal="true" aria-labelledby="modalExportPdfTitle">
+    <div class="modal-card modal-card-export">
+      <div class="modal-header-row">
+        <h2 class="modal-title" id="modalExportPdfTitle">Exportar / Imprimir PDF</h2>
+        <button type="button" class="btn-close-modal" id="btnCerrarExportPdfX" aria-label="Cerrar">&times;</button>
+      </div>
+      <p class="modal-text">Indica la fecha de inicio y la fecha de fin de las instalaciones que quieres incluir.</p>
+      <form id="formExportPdf" class="form-grid" autocomplete="off">
+        <div class="field col-2">
+          <label class="field-label" for="exportFechaInicio">Fecha de inicio</label>
+          <input class="field-input" id="exportFechaInicio" type="date" required>
+        </div>
+        <div class="field col-2">
+          <label class="field-label" for="exportFechaFin">Fecha de fin</label>
+          <input class="field-input" id="exportFechaFin" type="date" required>
+        </div>
+        <p class="export-folio-error hidden col-4" id="exportFechaError">La fecha de inicio no puede ser posterior a la fecha de fin.</p>
+        <div class="col-4 modal-actions">
+          <button type="button" class="btn btn-secondary" id="btnExportPdfCancelar">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btnExportPdfConfirmar">Exportar</button>
+        </div>
+      </form>
     </div>
   </div>
 
