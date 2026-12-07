@@ -4488,6 +4488,145 @@ button.sidebar-submenu-item {
 @media print {
   #entradaDia { display: none !important; }
   .app-main-content::before { display: none !important; }
+
+  /* Sin margen, Edge no imprime la dirección 127.0.0.1 en estos PDF. */
+  body:has(.led-print),
+  body:has(.evidencia-print) {
+    page: pdf-sin-url;
+  }
+
+  @page pdf-sin-url {
+    size: letter portrait;
+    margin: 0;
+  }
+
+  .led-print,
+  .evidencia-print {
+    page: pdf-sin-url;
+    padding: 8mm 10mm 0;
+    box-sizing: border-box;
+  }
+
+  /* 3 fichas en la primera hoja y 4 en las siguientes. */
+  .led-print .reports-container,
+  .evidencia-print .reports-container {
+    gap: 0 !important;
+  }
+
+  .led-print .led-print-page,
+  .evidencia-print .led-print-page {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    break-after: auto;
+    page-break-after: auto;
+    padding-bottom: 14px;
+  }
+
+  .led-print .led-print-page + .led-print-page,
+  .evidencia-print .led-print-page + .led-print-page {
+    break-before: page;
+    page-break-before: always;
+    padding-top: 8mm;
+  }
+
+  .led-print .led-print-num,
+  .evidencia-print .led-print-num {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    text-align: right;
+    font-size: 10px;
+    line-height: 1;
+    color: #334155;
+  }
+
+  .led-print .report-card,
+  .evidencia-print .report-card {
+    margin-bottom: 0 !important;
+  }
+
+  .led-print .card-top,
+  .evidencia-print .card-top {
+    padding: 3px 8px !important;
+  }
+
+  .led-print .card-left-pane,
+  .led-print .card-right-pane,
+  .evidencia-print .card-left-pane,
+  .evidencia-print .card-right-pane {
+    padding: 4px 8px !important;
+  }
+
+  .led-print .card-left-pane,
+  .evidencia-print .card-left-pane {
+    gap: 3px 8px !important;
+  }
+
+  .led-print .cell-data {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    max-height: 2.5em;
+  }
+
+  .evidencia-print .cell-data {
+    display: block;
+    overflow: visible;
+    max-height: none;
+    white-space: normal;
+  }
+
+  .led-print .cell-personal,
+  .evidencia-print .cell-personal {
+    margin-top: 3px;
+  }
+
+  .led-print .cell-personal .cell-data,
+  .evidencia-print .cell-personal .cell-data {
+    display: block !important;
+    -webkit-line-clamp: unset !important;
+    -webkit-box-orient: unset !important;
+    overflow: visible !important;
+    max-height: none !important;
+    white-space: normal !important;
+  }
+
+  .led-print .geo-qr-box,
+  .evidencia-print .geo-qr-box {
+    width: 54px !important;
+    height: 54px !important;
+  }
+
+  .led-print .photos-box-container,
+  .evidencia-print .photos-box-container {
+    min-height: 0 !important;
+    height: 184px !important;
+  }
+
+  .led-print .photo-half,
+  .evidencia-print .photo-half {
+    height: 184px !important;
+    min-height: 0 !important;
+  }
+
+  .led-print .photo-half img,
+  .evidencia-print .photo-half img {
+    width: 100% !important;
+    height: 184px !important;
+    max-height: 184px !important;
+    object-fit: cover !important;
+  }
+
+  /* La ficha de evidencia trae un renglón más, así que la foto baja un poco para que sigan cabiendo 4. */
+  .evidencia-print .photos-box-container,
+  .evidencia-print .photo-half,
+  .evidencia-print .photo-half img {
+    height: 148px !important;
+    max-height: 148px !important;
+  }
 }
 
 #entradaDia {

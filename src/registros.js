@@ -378,7 +378,7 @@ function renderCardBitacora(r, index) {
     return `
       <div class="photo-half">
         <span class="photo-empty-caption">FOTO ${num}</span>
-        <span class="photo-empty-sub">(pegar fotografía)</span>
+        <span class="photo-empty-sub">(sin fotografía)</span>
       </div>
     `;
   };
@@ -410,30 +410,25 @@ function renderCardBitacora(r, index) {
             <span class="cell-data">${esc(r.solicita) || '—'}</span>
           </div>
 
-          <!-- Fila 2 -->
-          <div class="card-cell">
+          <div class="card-cell card-cell-tipo">
             <span class="cell-caption">TIPO DE REPORTE</span>
             <span class="cell-data">${esc(r.tipo) || '—'}</span>
+            <div class="cell-personal">
+              <span class="cell-caption">ATENDIÓ</span>
+              <span class="cell-data">${esc(formatAtendioDisplay(r.atendio)) || '—'}</span>
+            </div>
+            <div class="cell-personal">
+              <span class="cell-caption">TURNO</span>
+              <span class="cell-data">${esc(r.turno) || '—'}</span>
+            </div>
           </div>
-          <div class="card-cell">
-            <span class="cell-caption">ATENDIÓ / TURNO</span>
-            <span class="cell-data">${esc(formatAtendioDisplay(r.atendio)) || '—'}${r.turno ? ' (' + esc(r.turno) + ')' : ''}</span>
-          </div>
-
-          <!-- Fila 3 -->
           <div class="card-cell">
             <span class="cell-caption">UBICACIÓN</span>
             <span class="cell-data">${esc(r.ubicacion) || '—'}</span>
-          </div>
-          <div class="card-cell">
-            <span class="cell-caption">GEOLOCALIZACIÓN</span>
-            ${geoBlockHtml}
-          </div>
-
-          <!-- Fila 4 -->
-          <div class="card-cell card-cell-span2">
-            <span class="cell-caption">ACCIÓN REALIZADA</span>
-            <span class="cell-data">${esc(r.accion) || '—'}</span>
+            <div class="cell-personal">
+              <span class="cell-caption">GEOLOCALIZACIÓN</span>
+              ${geoBlockHtml}
+            </div>
           </div>
         </div>
 
@@ -450,44 +445,95 @@ function renderCardBitacora(r, index) {
   `;
 }
 
-function renderPrintBitacora(records) {
+function htmlPaginasEvidencia(records) {
+  const paginas = [];
+  let numero = 1;
+  const hoja = (html) => `<div class="led-print-page">${html}<span class="led-print-num">${numero++}</span></div>`;
+  const armar = (grupo, desde) => grupo.map((r, i) => renderCardBitacora(r, desde + i)).join('');
+  paginas.push(hoja(armar(records.slice(0, 3), 1)));
+  for (let i = 3; i < records.length; i += 4) {
+    paginas.push(hoja(armar(records.slice(i, i + 4), i + 1)));
+  }
+  return paginas.join('');
+}
+
+function renderPrintBitacora(records, inicio, fin) {
   const listEl = $('list');
   if (!listEl) return;
 
-  if (records.length === 0) {
-    listEl.innerHTML = `
-      <div class="empty-state">
-        <div class="empty-state-title">No hay reportes de evidencia para mostrar en la bitácora.</div>
-      </div>
-    `;
-  } else {
-    listEl.innerHTML = records.map((r, i) => renderCardBitacora(r, i + 1)).join('');
-  }
+  listEl.innerHTML = records.length
+    ? htmlPaginasEvidencia(records)
+    : `<div class="empty-state"><div class="empty-state-title">No hay reportes de evidencia en este periodo.</div></div>`;
 
-  // KPIs oficiales
   const total = records.length;
   const atendidos = records.filter((r) => (r.estatus || '').toLowerCase() === 'atendido').length;
   const pendientes = total - atendidos;
-
   if ($('kR')) $('kR').textContent = total;
   if ($('kA')) $('kA').textContent = atendidos;
   if ($('kP')) $('kP').textContent = pendientes;
 
-  // Actualizar contadores de resumen en pantalla
-  if ($('lblTotal')) $('lblTotal').textContent = total;
-  if ($('lblAtendidos')) $('lblAtendidos').textContent = atendidos;
-  if ($('lblPendientes')) $('lblPendientes').textContent = pendientes;
-
-  // Encabezados oficiales de la bitácora PDF
-  const formattedDate = fd(metadata.fecha) || (records[0]?.fecha ? fd(records[0].fecha) : '');
+  const periodo = inicio && fin
+    ? (inicio === fin ? fd(inicio) : `${fd(inicio)} – ${fd(fin)}`)
+    : (fd(metadata.fecha) || (records[0]?.fecha ? fd(records[0].fecha) : ''));
   const areaName = metadata.area || 'Alumbrado Público';
 
   if ($('topAreaText')) $('topAreaText').textContent = areaName.toUpperCase();
-  if ($('topDateText')) $('topDateText').textContent = formattedDate || '--/--/----';
-  if ($('docSubtitle')) $('docSubtitle').textContent = `${areaName} · Fecha: ${formattedDate || '—'}`;
-
+  if ($('topDateText')) $('topDateText').textContent = periodo || '--/--/----';
+  if ($('docSubtitle')) $('docSubtitle').textContent = `${areaName} · Periodo: ${periodo || '—'}`;
   if ($('fElab')) $('fElab').textContent = metadata.elab || '—';
   if ($('fReviso')) $('fReviso').textContent = metadata.reviso || '—';
+}
+
+function openExportModal() {
+  $('exportFechaError')?.classList.add('hidden');
+  $('modalExportPdf')?.classList.remove('hidden');
+  $('exportFechaInicio')?.focus();
+}
+
+function closeExportModal() {
+  $('modalExportPdf')?.classList.add('hidden');
+  $('exportFechaError')?.classList.add('hidden');
+}
+
+function showExportError(message) {
+  const error = $('exportFechaError');
+  if (!error) return;
+  error.textContent = message;
+  error.classList.remove('hidden');
+}
+
+async function exportarPorPeriodo(event) {
+  event.preventDefault();
+  const inicio = $('exportFechaInicio')?.value || '';
+  const fin = $('exportFechaFin')?.value || '';
+  if (!inicio || !fin) {
+    showExportError('Indica la fecha de inicio y la fecha de fin.');
+    return;
+  }
+  if (fin < inicio) {
+    showExportError('La fecha de inicio no puede ser posterior a la fecha de fin.');
+    return;
+  }
+  const btn = $('btnExportPdfConfirmar');
+  if (btn) btn.disabled = true;
+  try {
+    const todas = await listEvidenciasMatching('');
+    const lista = todas
+      .filter((r) => r.fecha && r.fecha >= inicio && r.fecha <= fin)
+      .sort((a, b) => String((a.fecha || '') + (a.hora || '')).localeCompare(String((b.fecha || '') + (b.hora || ''))));
+    if (!lista.length) {
+      showExportError('No hay evidencias en ese periodo.');
+      return;
+    }
+    renderPrintBitacora(lista, inicio, fin);
+    closeExportModal();
+    setTimeout(() => window.print(), 50);
+  } catch (err) {
+    console.error(err);
+    showExportError('No se pudo preparar el documento.');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -549,13 +595,12 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Búsqueda en vivo
   $('searchInput')?.addEventListener('input', applyFilterAndRender);
 
-  // Botón: Exportar / Imprimir PDF (el formato oficial no cambia)
-  $('btnExportPdf')?.addEventListener('click', async () => {
-    const texto = ($('searchInput')?.value || '').trim();
-    const lista = await listEvidenciasMatching(texto);
-    renderPrintBitacora(lista);
-    window.print();
-  });
+  $('btnExportPdf')?.addEventListener('click', openExportModal);
+  $('btnCerrarExportPdfX')?.addEventListener('click', closeExportModal);
+  $('btnExportPdfCancelar')?.addEventListener('click', closeExportModal);
+  $('formExportPdf')?.addEventListener('submit', exportarPorPeriodo);
+  $('exportFechaInicio')?.addEventListener('input', () => $('exportFechaError')?.classList.add('hidden'));
+  $('exportFechaFin')?.addEventListener('input', () => $('exportFechaError')?.classList.add('hidden'));
 
   // Modales de detalle y confirmación de eliminación
   $('btnCerrarDetalleEvidenciaX')?.addEventListener('click', closeDetalleEvidenciaModal);

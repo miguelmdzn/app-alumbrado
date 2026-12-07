@@ -67,8 +67,6 @@ let pendingDeleteId = null;
 let toastTimeout = null;
 let metadata = {
   area: 'Alumbrado Público',
-  elab: '',
-  reviso: '',
 };
 
 function generateQrDataUrl(targetUrl) {
@@ -404,25 +402,23 @@ function renderCardLampara(r, index) {
             <span class="cell-caption">COLONIA O COMUNIDAD</span>
             <span class="cell-data">${esc(r.colonia_comunidad || r.tipo_localidad || '—')}</span>
           </div>
-          <div class="card-cell">
-            <span class="cell-caption">UBICACIÓN</span>
-            <span class="cell-data">${esc(r.ubicacion || '—')}</span>
+          <div class="card-cell card-cell-ubicacion">
+            <div class="ubicacion-ancla">
+              <span class="cell-caption">UBICACIÓN</span>
+              <span class="cell-data">${esc(r.ubicacion || '—')}</span>
+              <div class="cell-personal">
+                <span class="cell-caption">PERSONAL QUE INSTALÓ</span>
+                <span class="cell-data">${esc(personalDisplay)}</span>
+              </div>
+            </div>
           </div>
           <div class="card-cell">
             <span class="cell-caption">GEOLOCALIZACIÓN</span>
             ${geoBlockHtml}
           </div>
           <div class="card-cell">
-            <span class="cell-caption">PERSONAL QUE INSTALÓ</span>
-            <span class="cell-data">${esc(personalDisplay)}</span>
-          </div>
-          <div class="card-cell">
             <span class="cell-caption">TIPO DE LOCALIDAD</span>
             <span class="cell-data">${esc(r.tipo_localidad || '—')}</span>
-          </div>
-          <div class="card-cell card-cell-span2">
-            <span class="cell-caption">OBSERVACIONES</span>
-            <span class="cell-data">${esc(r.observaciones || '—')}</span>
           </div>
         </div>
         <div class="card-right-pane">
@@ -437,27 +433,62 @@ function renderCardLampara(r, index) {
   `;
 }
 
+function nombreTipo(r) {
+  return String(r.tipo_lampara || '').replace(/\s+/g, ' ').trim() || 'Sin tipo';
+}
+
+function pintarResumenTipos(records) {
+  const banner = $('kpiBanner');
+  if (!banner) return;
+  const conteo = new Map();
+  records.forEach((r) => {
+    const tipo = nombreTipo(r);
+    conteo.set(tipo, (conteo.get(tipo) || 0) + 1);
+  });
+  const columnas = [
+    ['Instalaciones', records.length],
+    ...[...conteo.entries()].sort((a, b) => a[0].localeCompare(b[0], 'es')),
+  ];
+  banner.style.gridTemplateColumns = `repeat(${columnas.length}, minmax(0, 1fr))`;
+  banner.innerHTML = columnas.map(([etiqueta, total]) => `
+    <div class="kpi-column">
+      <span class="kpi-number">${total}</span>
+      <span class="kpi-label">${esc(etiqueta)}</span>
+    </div>
+  `).join('');
+}
+
+function htmlPaginasLamparas(records) {
+  const paginas = [];
+  let numero = 1;
+  const armar = (grupo, desde) => grupo.map((r, i) => renderCardLampara(r, desde + i)).join('');
+  const hoja = (html) => `<div class="led-print-page">${html}<span class="led-print-num">${numero++}</span></div>`;
+  paginas.push(hoja(armar(records.slice(0, 3), 1)));
+  for (let i = 3; i < records.length; i += 4) {
+    paginas.push(hoja(armar(records.slice(i, i + 4), i + 1)));
+  }
+  return paginas.join('');
+}
+
 function renderPrintLamparas(records, inicio, fin) {
   const listEl = $('printList');
   if (!listEl) return;
 
   listEl.innerHTML = records.length
-    ? records.map((r, i) => renderCardLampara(r, i + 1)).join('')
+    ? htmlPaginasLamparas(records)
     : `<div class="empty-state"><div class="empty-state-title">No hay instalaciones de lámparas LED en este periodo.</div></div>`;
 
-  const conFotos = records.filter((r) => r.foto1 || r.foto2).length;
-  const conMapa = records.filter((r) => r.enlace_maps || (r.latitud != null && r.longitud != null)).length;
-  if ($('kTotal')) $('kTotal').textContent = records.length;
-  if ($('kFotos')) $('kFotos').textContent = conFotos;
-  if ($('kMapa')) $('kMapa').textContent = conMapa;
+  pintarResumenTipos(records);
 
   const periodo = inicio === fin ? fd(inicio) : `${fd(inicio)} – ${fd(fin)}`;
   const areaName = metadata.area || 'Alumbrado Público';
   if ($('topAreaText')) $('topAreaText').textContent = areaName.toUpperCase();
   if ($('topDateText')) $('topDateText').textContent = periodo;
   if ($('docSubtitle')) $('docSubtitle').textContent = `${areaName} · Periodo: ${periodo}`;
-  if ($('fElab')) $('fElab').textContent = metadata.elab || '—';
-  if ($('fReviso')) $('fReviso').textContent = metadata.reviso || '—';
+}
+
+function imprimirLamparas() {
+  setTimeout(() => window.print(), 50);
 }
 
 async function exportarPorPeriodo(event) {
@@ -486,7 +517,7 @@ async function exportarPorPeriodo(event) {
     }
     renderPrintLamparas(lista, inicio, fin);
     closeExportModal();
-    window.print();
+    imprimirLamparas();
   } catch (err) {
     console.error(err);
     showExportError('No se pudo preparar el documento.');

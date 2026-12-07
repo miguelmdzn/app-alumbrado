@@ -100,7 +100,7 @@
              VISTA DE IMPRESIÓN OFICIAL: BITÁCORA PDF (Idéntica a Image 2)
              Solo visible al exportar o imprimir con window.print()
              ==================================================================== -->
-        <section id="printDocument" class="print-only">
+        <section id="printDocument" class="print-only evidencia-print">
 
           <!-- Encabezado oficial -->
           <header class="doc-header" id="docHeader">
@@ -153,6 +153,33 @@
       </main>
     </div>
 
+  </div>
+
+  </div>
+
+  <div id="modalExportPdf" class="modal-overlay hidden noprint" role="dialog" aria-modal="true" aria-labelledby="modalExportPdfTitle">
+    <div class="modal-card modal-card-export">
+      <div class="modal-header-row">
+        <h2 class="modal-title" id="modalExportPdfTitle">Exportar / Imprimir PDF</h2>
+        <button type="button" class="btn-close-modal" id="btnCerrarExportPdfX" aria-label="Cerrar">&times;</button>
+      </div>
+      <p class="modal-text">Indica la fecha de inicio y la fecha de fin de las evidencias que quieres incluir.</p>
+      <form id="formExportPdf" class="form-grid" autocomplete="off">
+        <div class="field col-2">
+          <label class="field-label" for="exportFechaInicio">Fecha de inicio</label>
+          <input class="field-input" id="exportFechaInicio" type="date" required>
+        </div>
+        <div class="field col-2">
+          <label class="field-label" for="exportFechaFin">Fecha de fin</label>
+          <input class="field-input" id="exportFechaFin" type="date" required>
+        </div>
+        <p class="export-folio-error hidden col-4" id="exportFechaError">La fecha de inicio no puede ser posterior a la fecha de fin.</p>
+        <div class="col-4 modal-actions">
+          <button type="button" class="btn btn-secondary" id="btnExportPdfCancelar">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btnExportPdfConfirmar">Exportar</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- Modal: Ver detalle completo de la evidencia -->
