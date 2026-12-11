@@ -2901,6 +2901,10 @@ body.is-admin .admin-only-delete {
   border-top: 1px solid #CBD5E1;
 }
 
+.print-ambito-label {
+  margin: 12px 0 8px;
+}
+
 .print-reports-table {
   width: 100%;
   border-collapse: collapse;

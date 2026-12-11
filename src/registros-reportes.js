@@ -745,6 +745,56 @@ function renderPrintDocument(reportes, options = {}) {
     `;
   }
 
+  if (options.ambitoFolios) {
+    const cabecera = decorados.filter((r) => !esReporteComunidad(r));
+    const deLocalidad = decorados.filter((r) => esReporteComunidad(r));
+    if (cabecera.length) {
+      sortReportesByHierarchy(cabecera);
+      const n = cabecera.length;
+      sectionsHtml += `
+        <div class="print-section">
+          <div class="print-section-header-dark">
+            CABECERA MUNICIPAL (${n} ${n === 1 ? 'REPORTE' : 'REPORTES'})
+          </div>
+          <table class="print-reports-table print-por-localidad">
+            ${theadHtml}
+            <tbody>
+              ${cabecera.map((r) => renderPrintRow(r, r._daysAgo > 0, true)).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+    const gruposLocalidad = agruparReportesPorLocalidad(deLocalidad, options.localidades || []);
+    if (gruposLocalidad.length) {
+      const n = deLocalidad.length;
+      sectionsHtml += `
+        <div class="print-section-header-gray print-ambito-label">
+          LOCALIDADES (${n} ${n === 1 ? 'REPORTE' : 'REPORTES'})
+        </div>
+      `;
+      gruposLocalidad.forEach((grupo) => {
+        sortReportesByHierarchy(grupo.lista);
+        const totalGrupo = grupo.lista.length;
+        sectionsHtml += `
+          <div class="print-section">
+            <div class="print-section-header-dark">
+              ${esc(grupo.nombre)} (${totalGrupo} ${totalGrupo === 1 ? 'REPORTE' : 'REPORTES'})
+            </div>
+            <table class="print-reports-table print-por-localidad">
+              ${theadHtml}
+              <tbody>
+                ${grupo.lista.map((r) => renderPrintRow(r, r._daysAgo > 0, true)).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      });
+    }
+    container.innerHTML = sectionsHtml;
+    return;
+  }
+
   if (porLocalidad) {
     agruparReportesPorLocalidad(decorados, options.localidades).forEach((grupo) => {
       sortReportesByHierarchy(grupo.lista);
@@ -973,12 +1023,13 @@ function restaurarVistaImpresion() {
   }
 }
 
-function imprimirReportes(reportes, includeSolicitudes, zona, localidades) {
+function imprimirReportes(reportes, includeSolicitudes, zona, localidades, ambitoFolios = false) {
   renderPrintDocument(reportes, {
     includeSolicitudes,
     updateScreenStats: false,
     zona,
     localidades,
+    ambitoFolios,
   });
   const onAfter = () => {
     window.removeEventListener('afterprint', onAfter);
@@ -993,14 +1044,26 @@ async function exportarTodosLosReportes() {
   imprimirReportes(await getReportesParaExportar(), true);
 }
 
-function exportarFoliosSeleccionados() {
+async function exportarFoliosSeleccionados() {
   const picked = exportFolioSource.filter((r) => exportFolioSelected.has(reporteExportId(r)));
   if (!picked.length) {
     $('exportFolioError')?.classList.remove('hidden');
     return;
   }
+  let catalogo = [];
+  try {
+    await sembrarCatalogoLocalidades();
+    catalogo = await getAllLocalidades();
+  } catch (err) {
+    console.error('[registros-reportes] No se pudieron cargar las localidades:', err);
+  }
+  const comunidades = catalogo.filter((loc) => loc.tipo === 'Comunidad');
+  const reportesLocalidad = picked.filter((reporte) => esReporteComunidad(reporte));
+  const usadas = comunidades.filter((loc) =>
+    reportesLocalidad.some((reporte) => reporteEnLocalidad(reporte.colonia_comunidad, loc.nombre))
+  );
   closeExportPdfModal();
-  imprimirReportes(picked, false);
+  imprimirReportes(picked, false, '', ordenarPorCercania(usadas, null), true);
 }
 
 function normZona(nombre) {
@@ -1013,6 +1076,10 @@ function normZona(nombre) {
     .replace(/[^A-Z0-9 ]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function esReporteComunidad(reporte) {
+  return String(reporte?.tipo_localidad || '').trim().toLowerCase() === 'comunidad';
 }
 
 function reporteEnLocalidad(colonia, localidadNombre) {
