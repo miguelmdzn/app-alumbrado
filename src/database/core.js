@@ -156,6 +156,45 @@ export async function idbClear(storeName) {
   }
 }
 
+export async function correrTransaccion(invoke, conexion, trabajo) {
+  const habitual = {
+    habitual: true,
+    execute: (query, values = []) => conexion.execute(query, values),
+    select: (query, values = []) => conexion.select(query, values),
+  };
+  try {
+    await invoke('sync_tx_iniciar');
+  } catch (inicio) {
+    console.warn('[DB] Guardado por la conexión habitual.');
+    return trabajo(habitual);
+  }
+  const tx = {
+    execute(query, values = []) {
+      return invoke('sync_tx_ejecutar', { query, values: values ?? [] });
+    },
+    select(query, values = []) {
+      return invoke('sync_tx_consultar', { query, values: values ?? [] });
+    },
+  };
+  try {
+    const resultado = await trabajo(tx);
+    await invoke('sync_tx_confirmar');
+    return resultado;
+  } catch (error) {
+    try {
+      await invoke('sync_tx_revertir');
+    } catch (revertir) {
+      console.error('[DB] No se pudo revertir la transacción:', revertir);
+    }
+    console.warn('[DB] La transacción no pudo cerrarse. Se reintenta el guardado habitual.');
+    return trabajo(habitual);
+  }
+}
+
+async function transaccionSqlite(invoke, trabajo, conexion) {
+  return correrTransaccion(invoke, conexion, trabajo);
+}
+
 // ---------------------------------------------------------------------------
 // Bootstrap principal — llamar una sola vez al arrancar la app
 // ---------------------------------------------------------------------------
@@ -177,6 +216,9 @@ export async function initDatabase() {
         },
         select(query, values = []) {
           return invoke('plugin:sql|select', { db: dbPath, query, values: values ?? [] });
+        },
+        transaction(trabajo) {
+          return transaccionSqlite(invoke, trabajo, this);
         }
       };
 
@@ -209,6 +251,16 @@ export async function initDatabase() {
       await sembrarCatalogoLocalidades();
     } catch (err) {
       console.warn('[DB] No se pudo sembrar el catálogo de localidades:', err);
+    }
+  }
+
+  if (_sqliteReady) {
+    try {
+      const syncPwa = await import('./syncPwa.js');
+      syncPwa.vigilarRed();
+      void syncPwa.drenarSyncPwa();
+    } catch (err) {
+      console.warn('[sync-pwa] No se pudo iniciar la cola:', err);
     }
   }
 

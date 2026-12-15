@@ -1,4 +1,10 @@
 mod combustible;
+mod sync_pwa;
+
+use sync_pwa::{
+    enviar_sync_pwa, retirar_credencial_temporal, sync_tx_confirmar, sync_tx_consultar,
+    sync_tx_ejecutar, sync_tx_iniciar, sync_tx_revertir,
+};
 
 use std::fs;
 use std::path::PathBuf;
@@ -479,6 +485,57 @@ fn internal_load_credentials(app: &tauri::AppHandle) -> Result<(String, String),
     Ok((url, token))
 }
 
+const SHEETS_OAUTH_SERVICIO: &str = "com.v1.app-bitacora";
+const SHEETS_OAUTH_USUARIO: &str = "google-sheets-oauth";
+const SHEETS_OAUTH_ARCHIVO: &str = "google-sheets-oauth.secreto";
+const SHEETS_OAUTH_AUSENTE: &str = "No está configurado el secreto OAuth de Google Sheets. Colóquelo en el Administrador de credenciales de Windows, fuera del código.";
+
+fn secreto_oauth_valido(texto: &str) -> Result<String, String> {
+    let secreto = texto.trim();
+    if secreto.is_empty()
+        || secreto.len() > 200
+        || secreto.chars().any(|c| c.is_whitespace())
+    {
+        return Err(SHEETS_OAUTH_AUSENTE.to_string());
+    }
+    Ok(secreto.to_string())
+}
+
+fn guardar_secreto_oauth(secreto: &str) -> Result<(), String> {
+    let secreto = secreto_oauth_valido(secreto)?;
+    keyring::Entry::new(SHEETS_OAUTH_SERVICIO, SHEETS_OAUTH_USUARIO)
+        .and_then(|entrada| entrada.set_password(&secreto))
+        .map_err(|_| SHEETS_OAUTH_AUSENTE.to_string())
+}
+
+fn leer_secreto_oauth_guardado() -> Result<String, String> {
+    let guardado = keyring::Entry::new(SHEETS_OAUTH_SERVICIO, SHEETS_OAUTH_USUARIO)
+        .and_then(|entrada| entrada.get_password())
+        .map_err(|_| SHEETS_OAUTH_AUSENTE.to_string())?;
+    secreto_oauth_valido(&guardado)
+}
+
+/// Lee el secreto OAuth de Sheets desde Windows. No lo registra ni lo incluye en el error.
+#[tauri::command]
+fn leer_secreto_google_sheets(app: tauri::AppHandle) -> Result<String, String> {
+    if let Ok(secreto) = leer_secreto_oauth_guardado() {
+        return Ok(secreto);
+    }
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| SHEETS_OAUTH_AUSENTE.to_string())?;
+    let ruta = dir.join(SHEETS_OAUTH_ARCHIVO);
+    if !ruta.is_file() {
+        return Err(SHEETS_OAUTH_AUSENTE.to_string());
+    }
+    let texto = fs::read_to_string(&ruta).map_err(|_| SHEETS_OAUTH_AUSENTE.to_string())?;
+    let secreto = secreto_oauth_valido(&texto)?;
+    guardar_secreto_oauth(&secreto)?;
+    let _ = fs::remove_file(&ruta);
+    Ok(secreto)
+}
+
 /// Guarda de forma segura la URL y el Token en el almacenamiento protegido de la app
 #[tauri::command]
 fn save_gas_config(
@@ -820,6 +877,7 @@ fn imprimir_pdf_limpio(html: String) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(sync_pwa::EstadoTx::default())
         .plugin(tauri_plugin_sql::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -836,6 +894,14 @@ pub fn run() {
             get_gas_config_status,
             test_gas_connection,
             send_gas_record,
+            leer_secreto_google_sheets,
+            enviar_sync_pwa,
+            retirar_credencial_temporal,
+            sync_tx_iniciar,
+            sync_tx_ejecutar,
+            sync_tx_consultar,
+            sync_tx_confirmar,
+            sync_tx_revertir,
             combustible::combustible_listar_periodos,
             combustible::combustible_detalle,
             combustible::combustible_abrir_periodo,
@@ -873,6 +939,42 @@ mod tests {
             attention,
             "2026/11-Noviembre/Semana-46/Dia-16/AP-2026-001/02ATENCION_2026-11-20"
         );
+    }
+
+    fn huella_secreta(texto: &str) -> u64 {
+        texto
+            .bytes()
+            .fold(0u64, |acc, byte| acc.wrapping_mul(16777619).wrapping_add(byte as u64))
+    }
+
+    #[test]
+    fn el_secreto_oauth_vacio_no_se_acepta() {
+        assert!(secreto_oauth_valido("").is_err());
+        assert!(secreto_oauth_valido("   ").is_err());
+        assert!(secreto_oauth_valido("con espacio").is_err());
+        assert_eq!(secreto_oauth_valido("valor-de-prueba").unwrap(), "valor-de-prueba");
+    }
+
+    #[test]
+    fn el_secreto_oauth_de_prueba_entra_y_sale_del_administrador() {
+        let servicio = "com.v1.app-bitacora.prueba.sheets";
+        let usuario = "google-sheets-oauth-prueba";
+        let falso = "prueba-oauth-no-real";
+        let _ = keyring::Entry::new(servicio, usuario).and_then(|e| e.delete_credential());
+        keyring::Entry::new(servicio, usuario)
+            .unwrap()
+            .set_password(falso)
+            .unwrap();
+        let leido = keyring::Entry::new(servicio, usuario)
+            .unwrap()
+            .get_password()
+            .unwrap();
+        assert_eq!(huella_secreta(&leido), huella_secreta(falso));
+        assert_eq!(leido.len(), falso.len());
+        keyring::Entry::new(servicio, usuario)
+            .unwrap()
+            .delete_credential()
+            .unwrap();
     }
 
     #[test]

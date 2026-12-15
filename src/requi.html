@@ -21,6 +21,20 @@
       color: var(--primary);
     }
 
+    .rq-dap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 14px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .rq-dap input {
+      width: 18px;
+      height: 18px;
+    }
+
     .rq-help {
       margin: 0 0 12px;
       color: var(--text-muted);
@@ -101,6 +115,16 @@
     }
 
     .rq-totals strong { font-variant-numeric: tabular-nums; }
+
+    .rq-total-edit {
+      width: 148px;
+      padding: 4px 8px;
+      border: 1px solid var(--line, #cbd5e1);
+      border-radius: 6px;
+      text-align: right;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
 
     .rq-ajuste {
       display: grid;
@@ -230,7 +254,8 @@
       text-transform: none;
       padding-right: 0.06cm;
     }
-    .rq-total-num { font-size: 8.5pt; line-height: 1.05; }
+    .rq-total-num { flex: 0 0 auto; font-size: 8.5pt; line-height: 1.05; white-space: nowrap; }
+    #outRetIsr, #outRedCed { font-size: 5.5pt; line-height: 1; }
     .rq-elaboro, .rq-autdep, .rq-adq {
       top: 24.95cm;
       height: 1.85cm;
@@ -315,6 +340,11 @@
             <h1 class="app-title" style="margin-bottom:6px;">Requisición de pago</h1>
             <p class="rq-help">Llena los datos de la factura. Al imprimir solo sale el texto, para colocarlo sobre la hoja del formato (21.4 cm de ancho por 28 cm de alto). En la impresora usa escala 100% y desactiva encabezados y pies de página.</p>
 
+            <label class="rq-dap">
+              <input type="checkbox" id="dap">
+              <span>DAP</span>
+            </label>
+
             <h2>Encabezado</h2>
             <div class="rq-grid">
               <label class="field">
@@ -378,8 +408,8 @@
                 <span class="field-label">IVA de la factura, si es distinto</span>
                 <input class="field-input" id="ivaManual" type="text" data-keep-case="true" inputmode="decimal" placeholder="Opcional">
               </label>
-              <label class="field">
-                <span class="field-label">Total de la factura, si es distinto</span>
+              <label class="field" id="campoPrecioTotal">
+                <span class="field-label">Precio total</span>
                 <input class="field-input" id="totalManual" type="text" data-keep-case="true" inputmode="decimal" placeholder="Opcional">
               </label>
               <label class="field">
@@ -394,7 +424,9 @@
             <div class="rq-totals">
               <span>Subtotal</span><strong id="lblSubtotal">—</strong>
               <span>IVA</span><strong id="lblIva">—</strong>
-              <span>Total</span><strong id="lblTotal">—</strong>
+              <span>Total</span>
+              <strong id="lblTotal">—</strong>
+              <input class="rq-total-edit" id="totalDap" type="text" data-keep-case="true" inputmode="decimal" placeholder="Total" hidden>
               <span>Ret ISR</span><strong id="lblRetIsr">$0.00</strong>
               <span>Red Cedular</span><strong id="lblRedCed">$0.00</strong>
             </div>

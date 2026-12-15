@@ -21,7 +21,7 @@ let lineas = [];
 
 function lineaVacia() {
   lineSeq += 1;
-  return { id: lineSeq, cantidad: '', unidad: '', descripcion: '', unitario: '' };
+  return { id: lineSeq, cantidad: '', unidad: '', descripcion: '', unitario: '', importe: '' };
 }
 
 function hoyIso() {
@@ -64,33 +64,43 @@ function fmtMoney(number) {
 }
 
 function leerLinea(row) {
+  const importe = row.querySelector('[data-k="importe"]');
   return {
     id: Number(row.dataset.id),
     cantidad: row.querySelector('[data-k="cantidad"]').value,
     unidad: row.querySelector('[data-k="unidad"]').value,
     descripcion: row.querySelector('[data-k="descripcion"]').value,
     unitario: row.querySelector('[data-k="unitario"]').value,
+    importe: importe?.dataset.auto === '1' ? '' : (importe?.value || ''),
   };
 }
 
 function leerFormulario() {
   lineas = [...document.querySelectorAll('#lineasBody tr')].map(leerLinea);
   const partidas = lineas.map((linea) => {
-    const cantidad = parseNum(linea.cantidad);
+    const cantidadTexto = String(linea.cantidad || '').trim();
+    const cantidad = cantidadTexto ? parseNum(linea.cantidad) : null;
     const unitario = parseNum(linea.unitario);
-    const tieneTexto = [linea.cantidad, linea.unidad, linea.descripcion, linea.unitario]
+    const importeEscrito = parseNum(linea.importe);
+    const tieneTexto = [linea.cantidad, linea.unidad, linea.descripcion, linea.unitario, linea.importe]
       .some((parte) => String(parte || '').trim());
-    const importe = cantidad != null && unitario != null ? cantidad * unitario : null;
+    const calculado = cantidadTexto && cantidad != null && cantidad !== 0 && unitario != null
+      ? cantidad * unitario
+      : null;
+    const importe = importeEscrito != null ? importeEscrito : calculado;
     return { ...linea, cantidadNum: cantidad, unitario, importe, tieneTexto };
   }).filter((linea) => linea.tieneTexto);
 
-  const subtotal = partidas.reduce((acc, linea) => acc + (linea.importe || 0), 0);
+  const montos = partidas.filter((linea) => linea.importe != null).map((linea) => linea.importe);
+  const suma = montos.length ? montos.reduce((acc, valor) => acc + valor, 0) : null;
+  const dap = Boolean($('dap')?.checked);
   const tasa = parseNum($('ivaTasa').value);
-  const ivaAuto = tasa == null ? 0 : subtotal * (tasa / 100);
+  const ivaAuto = suma == null || tasa == null ? null : suma * (tasa / 100);
   const ivaManual = parseNum($('ivaManual').value);
   const totalManual = parseNum($('totalManual').value);
-  const iva = ivaManual == null ? ivaAuto : ivaManual;
-  const total = totalManual == null ? subtotal + iva : totalManual;
+  const iva = dap ? null : (ivaManual == null ? ivaAuto : ivaManual);
+  const subtotal = dap ? null : suma;
+  const total = totalManual != null ? totalManual : (dap ? suma : (suma == null ? null : suma + (iva || 0)));
 
   return {
     proveedor: $('proveedor').value.trim(),
@@ -110,6 +120,8 @@ function leerFormulario() {
     subtotal,
     iva,
     total,
+    totalManual,
+    dap,
     hayPartidas: partidas.length > 0,
   };
 }
@@ -126,21 +138,21 @@ function pintarHoja(data) {
   $('outElaboro').textContent = data.elaboro;
   $('outAutDep').textContent = data.autorizoDep;
   $('outAdq').textContent = data.autorizoAdq;
-  $('outSubtotal').textContent = data.hayPartidas ? fmtMoney(data.subtotal) : '';
-  $('outIva').textContent = data.hayPartidas ? fmtMoney(data.iva) : '';
-  const mostrarTotal = data.hayPartidas || parseNum($('totalManual').value) != null;
-  $('outRetIsr').textContent = mostrarTotal ? `Ret ISR $${fmtMoney(data.retIsr)}` : '';
-  $('outTotalNum').textContent = mostrarTotal ? fmtMoney(data.total) : '';
-  $('outRedCed').textContent = mostrarTotal ? `Red Cedular $${fmtMoney(data.redCedular)}` : '';
+  $('outSubtotal').textContent = !data.dap && data.subtotal != null ? `$${fmtMoney(data.subtotal)}` : '';
+  $('outIva').textContent = !data.dap && data.iva != null ? `$${fmtMoney(data.iva)}` : '';
+  const mostrarTotal = data.total != null;
+  $('outRetIsr').textContent = mostrarTotal && !data.dap ? `Ret ISR $${fmtMoney(data.retIsr)}` : '';
+  $('outTotalNum').textContent = mostrarTotal ? `$${fmtMoney(data.total)}` : '';
+  $('outRedCed').textContent = mostrarTotal && !data.dap ? `Red Cedular $${fmtMoney(data.redCedular)}` : '';
 
   $('outPartidas').innerHTML = data.partidas.map((linea) => `
     <div class="rq-line">
       <span></span>
-      <span class="rq-c">${esc(fmtCantidad(linea.cantidad))}</span>
+      <span class="rq-c">${String(linea.cantidad || '').trim() ? esc(fmtCantidad(linea.cantidad)) : ''}</span>
       <span class="rq-u">${esc(linea.unidad)}</span>
       <span class="rq-d">${esc(linea.descripcion)}</span>
-      <span class="rq-pu">${linea.unitario == null ? '' : esc(fmtMoney(linea.unitario))}</span>
-      <span class="rq-pt">${linea.importe == null ? '' : esc(fmtMoney(linea.importe))}</span>
+      <span class="rq-pu">${linea.unitario == null ? '' : esc(`$${fmtMoney(linea.unitario)}`)}</span>
+      <span class="rq-pt">${linea.importe == null ? '' : esc(`$${fmtMoney(linea.importe)}`)}</span>
       <span></span>
     </div>
   `).join('');
@@ -154,13 +166,45 @@ function pintarHoja(data) {
   }
 
   document.querySelectorAll('#lineasBody tr').forEach((row) => {
-    const linea = data.partidas.find((item) => item.id === Number(row.dataset.id));
-    const celda = row.querySelector('[data-importe]');
-    if (celda) celda.textContent = linea && linea.importe != null ? fmtMoney(linea.importe) : '';
+    const input = row.querySelector('[data-k="importe"]');
+    if (!input || document.activeElement === input || input.dataset.auto === '0') return;
+    const cantidadTexto = row.querySelector('[data-k="cantidad"]').value.trim();
+    const cantidad = parseNum(cantidadTexto);
+    const unitario = parseNum(row.querySelector('[data-k="unitario"]').value);
+    const calculado = cantidadTexto && cantidad != null && cantidad !== 0 && unitario != null
+      ? cantidad * unitario
+      : null;
+    if (calculado == null) {
+      input.value = '';
+      return;
+    }
+    input.value = fmtMoney(calculado);
+    input.dataset.auto = '1';
   });
-  $('lblSubtotal').textContent = data.hayPartidas ? fmtMoney(data.subtotal) : '—';
-  $('lblIva').textContent = data.hayPartidas ? fmtMoney(data.iva) : '—';
-  $('lblTotal').textContent = data.hayPartidas ? fmtMoney(data.total) : '—';
+  $('lblSubtotal').textContent = !data.dap && data.subtotal != null ? fmtMoney(data.subtotal) : '—';
+  $('lblIva').textContent = !data.dap && data.iva != null ? fmtMoney(data.iva) : '—';
+  const editTotal = $('totalDap');
+  const campoPrecio = $('campoPrecioTotal');
+  if (data.dap) {
+    $('lblTotal').hidden = true;
+    if (editTotal) {
+      editTotal.hidden = false;
+      if (document.activeElement !== editTotal) {
+        if ($('totalManual').value.trim()) {
+          editTotal.dataset.auto = '0';
+          editTotal.value = $('totalManual').value;
+        } else if (editTotal.dataset.auto !== '0') {
+          editTotal.value = data.total != null ? fmtMoney(data.total) : '';
+        }
+      }
+    }
+    if (campoPrecio) campoPrecio.hidden = true;
+  } else {
+    $('lblTotal').hidden = false;
+    $('lblTotal').textContent = data.total != null ? fmtMoney(data.total) : '—';
+    if (editTotal) editTotal.hidden = true;
+    if (campoPrecio) campoPrecio.hidden = false;
+  }
   $('lblRetIsr').textContent = `$${fmtMoney(data.retIsr)}`;
   $('lblRedCed').textContent = `$${fmtMoney(data.redCedular)}`;
   document.querySelectorAll('textarea').forEach(ajustarCaja);
@@ -173,7 +217,7 @@ function filaHtml(linea) {
       <td><input class="rq-input" data-k="unidad" value="${esc(linea.unidad)}" placeholder="PZA"></td>
       <td><textarea class="rq-input rq-desc" data-k="descripcion" rows="2">${esc(linea.descripcion)}</textarea></td>
       <td><input class="rq-input rq-money" data-k="unitario" data-keep-case="true" inputmode="decimal" value="${esc(linea.unitario)}"></td>
-      <td class="rq-importe" data-importe></td>
+      <td><input class="rq-input rq-money" data-k="importe" data-keep-case="true" data-auto="${String(linea.importe || '').trim() ? '0' : '1'}" inputmode="decimal" value="${esc(linea.importe || '')}"></td>
       <td><button type="button" class="rq-quitar" data-quitar title="Quitar partida">×</button></td>
     </tr>
   `;
@@ -206,6 +250,7 @@ function guardarBorrador() {
     ivaTasa: $('ivaTasa').value,
     ivaManual: $('ivaManual').value,
     totalManual: $('totalManual').value,
+    dap: Boolean($('dap')?.checked),
     retIsr: $('retIsr').value,
     redCedular: $('redCedular').value,
     lineas,
@@ -258,6 +303,11 @@ function limpiar() {
   $('ivaTasa').value = '16';
   $('ivaManual').value = '';
   $('totalManual').value = '';
+  if ($('totalDap')) {
+    $('totalDap').value = '';
+    $('totalDap').dataset.auto = '1';
+  }
+  if ($('dap')) $('dap').checked = false;
   $('retIsr').value = '0.00';
   $('redCedular').value = '0.00';
   lineSeq = 1;
@@ -304,6 +354,7 @@ function cargarBorrador() {
   $('ivaTasa').value = data.ivaTasa || '16';
   $('ivaManual').value = data.ivaManual || '';
   $('totalManual').value = data.totalManual || '';
+  if ($('dap')) $('dap').checked = Boolean(data.dap);
   $('retIsr').value = data.retIsr || '0.00';
   $('redCedular').value = data.redCedular || '0.00';
   lineas = Array.isArray(data.lineas) && data.lineas.length
@@ -330,13 +381,38 @@ document.addEventListener('DOMContentLoaded', () => {
   actualizar();
 
   document.getElementById('formRequi')?.addEventListener('input', actualizar);
-  $('lineasBody').addEventListener('input', actualizar);
+  $('dap')?.addEventListener('change', () => {
+    const edit = $('totalDap');
+    if (edit && $('dap').checked) {
+      edit.dataset.auto = $('totalManual').value.trim() ? '0' : '1';
+      if (edit.dataset.auto === '0') edit.value = $('totalManual').value;
+    }
+    actualizar();
+  });
+  $('totalDap')?.addEventListener('input', () => {
+    const edit = $('totalDap');
+    const escrito = edit.value.trim();
+    edit.dataset.auto = escrito ? '0' : '1';
+    $('totalManual').value = escrito;
+  });
+  $('totalDap')?.addEventListener('blur', () => {
+    if ($('totalDap').dataset.auto !== '0') actualizar();
+  });
+  $('lineasBody').addEventListener('input', (event) => {
+    if (event.target?.dataset?.k === 'importe') {
+      event.target.dataset.auto = event.target.value.trim() ? '0' : '1';
+    }
+    actualizar();
+  });
   $('lineasBody').addEventListener('click', (event) => {
     const btn = event.target.closest('[data-quitar]');
     if (!btn) return;
     const filas = [...document.querySelectorAll('#lineasBody tr')];
     if (filas.length === 1) {
-      filas[0].querySelectorAll('input').forEach((input) => { input.value = ''; });
+      filas[0].querySelectorAll('input').forEach((input) => {
+        input.value = '';
+        if (input.dataset.k === 'importe') input.dataset.auto = '1';
+      });
       actualizar();
       return;
     }

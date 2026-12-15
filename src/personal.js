@@ -343,7 +343,11 @@ async function confirmEliminar() {
     await deletePersonal(id);
     const sheet = await unlinkFromSheets('personal', id);
     lastFilteredPersonal = lastFilteredPersonal.filter((p) => p.id !== id);
-    const extra = sheet.removed ? ' También se borró de Google Sheets.' : (sheet.linked && sheet.error ? ' No se pudo borrar de Google Sheets.' : '');
+    const extra = sheet.removed
+      ? ' También se borró la fila de Google Sheets.'
+      : (sheet.marked
+        ? ' En Google Sheets la fila quedó marcada como ELIMINADO.'
+        : (sheet.linked && sheet.error ? ' No se pudo borrar de Google Sheets.' : ''));
     showToast('success', `Trabajador eliminado correctamente.${extra}`);
     applyFilterAndRender();
   } catch (err) {

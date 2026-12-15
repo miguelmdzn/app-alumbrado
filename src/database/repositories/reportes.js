@@ -20,6 +20,7 @@ import {
 import { findOrCreateLocalidad } from './localidades.js';
 import { queryPage, queryMatching, likeParam, sqlLike } from '../page.js';
 import { enqueueRecord, processSyncQueue } from './syncQueue.js';
+import { anotarOperacion, drenarSyncPwa, enSerieSync, enTransaccion } from '../syncPwa.js';
 
 const TABLE = 'reportes';
 
@@ -68,18 +69,7 @@ function toRecord(data, uuid) {
 // API pública del repositorio
 // ---------------------------------------------------------------------------
 
-/**
- * Guarda o actualiza un reporte en SQLite e IndexedDB
- */
-export async function saveReporte(reportData) {
-  const uuid = reportData.id && reportData.id.includes('-') ? reportData.id : generateUUID();
-  const record = toRecord(reportData, uuid);
-
-  // 1. Guardar en SQLite si está disponible
-  if (isSQLiteReady()) {
-    try {
-      await getSQLite().execute(
-        `INSERT OR REPLACE INTO ${TABLE} (
+const SQL_GUARDAR_REPORTE = `INSERT OR REPLACE INTO ${TABLE} (
            id, folio, fecha, atendio, usuario, direccion, colonia_comunidad,
            telefono, numero_lamparas, tipo_lampara, tipo_falla, observaciones,
            referencias, entre_calles, estatus, tipo_localidad, created_at, updated_at
@@ -87,28 +77,80 @@ export async function saveReporte(reportData) {
            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
            COALESCE((SELECT created_at FROM ${TABLE} WHERE id = $1), CURRENT_TIMESTAMP),
            CURRENT_TIMESTAMP
-         );`,
-        [
-          record.id,
-          record.folio,
-          record.fecha,
-          record.atendio,
-          record.usuario,
-          record.direccion,
-          record.colonia_comunidad,
-          record.telefono,
-          record.numero_lamparas,
-          record.tipo_lampara,
-          record.tipo_falla,
-          record.observaciones,
-          record.referencias,
-          record.entre_calles,
-          record.estatus,
-          record.tipo_localidad,
-        ]
-      );
+         );`;
+
+function valoresReporte(record) {
+  return [
+    record.id,
+    record.folio,
+    record.fecha,
+    record.atendio,
+    record.usuario,
+    record.direccion,
+    record.colonia_comunidad,
+    record.telefono,
+    record.numero_lamparas,
+    record.tipo_lampara,
+    record.tipo_falla,
+    record.observaciones,
+    record.referencias,
+    record.entre_calles,
+    record.estatus,
+    record.tipo_localidad,
+  ];
+}
+
+export async function persistirReporte(conn, record) {
+  return enSerieSync(() => enTransaccion(conn, async (tx) => {
+    await tx.execute(SQL_GUARDAR_REPORTE, valoresReporte(record));
+    const filas = await tx.select(`SELECT * FROM ${TABLE} WHERE id = $1 LIMIT 1;`, [record.id]);
+    const fila = filas?.[0];
+    if (!fila) throw new Error('reporte_no_guardado');
+    try {
+      await anotarOperacion(fila, null, tx);
+    } catch (error) {
+      if (tx.habitual) {
+        console.error('[sync-pwa] No se pudo anotar el cambio del reporte:', error);
+        return fila;
+      }
+      throw error;
+    }
+    return fila;
+  }));
+}
+
+export async function eliminarReporteEnCola(conn, id) {
+  return enSerieSync(() => enTransaccion(conn, async (tx) => {
+    const filas = await tx.select(`SELECT * FROM ${TABLE} WHERE id = $1 LIMIT 1;`, [id]);
+    if (filas?.[0]) {
+      try {
+        await anotarOperacion(filas[0], 'eliminado', tx);
+      } catch (error) {
+        if (!tx.habitual) throw error;
+        console.error('[sync-pwa] No se pudo anotar la baja del reporte:', error);
+      }
+    }
+    await tx.execute(`DELETE FROM ${TABLE} WHERE id = $1;`, [id]);
+    return true;
+  }));
+}
+
+/**
+ * Guarda o actualiza un reporte en SQLite e IndexedDB
+ */
+export async function saveReporte(reportData) {
+  const uuid = reportData.id && reportData.id.includes('-') ? reportData.id : generateUUID();
+  const record = toRecord(reportData, uuid);
+
+  // 1. Guardar el reporte y su operación de proyección en la misma transacción
+  let sqliteOk = false;
+  if (isSQLiteReady()) {
+    try {
+      await persistirReporte(getSQLite(), record);
+      sqliteOk = true;
     } catch (err) {
       console.error(`[reportes] Error al guardar en SQLite:`, err);
+      throw err;
     }
   }
 
@@ -138,6 +180,8 @@ export async function saveReporte(reportData) {
   } catch (err) {
     console.warn('[reportes] Error al encolar en syncQueue:', err);
   }
+
+  if (sqliteOk) void drenarSyncPwa();
 
   return record;
 }
@@ -191,10 +235,13 @@ export async function getAllReportes() {
 export async function deleteReporte(id) {
   if (isSQLiteReady()) {
     try {
-      await getSQLite().execute(`DELETE FROM ${TABLE} WHERE id = $1;`, [id]);
+      await eliminarReporteEnCola(getSQLite(), id);
     } catch (err) {
       console.error(`[reportes] Error al eliminar en SQLite:`, err);
+      const detalle = typeof err === 'string' ? err : (err?.message || '');
+      throw new Error(detalle || 'No se pudo eliminar el reporte.');
     }
+    void drenarSyncPwa();
   }
 
   await idbDelete(TABLE, id);

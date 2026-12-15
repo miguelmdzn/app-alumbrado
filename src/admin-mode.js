@@ -4,6 +4,7 @@
  */
 import { deleteSheetRowById, getValidAccessToken } from './googleSheets.js';
 import { discardQueueRecord, hasQueueRecord } from './database/repositories/syncQueue.js';
+import { consultarConflictos } from './database/syncPwa.js';
 
 const SESSION_KEY = 'alumbrado_admin_session';
 const PASSWORD = 'AlumPValle+';
@@ -70,6 +71,19 @@ function ensureModals() {
           <button type="button" class="admin-pass-submit" id="adminGateOk">Entrar</button>
         </div>
         <p class="modal-text hidden" id="adminGateError" style="color:#b91c1c;margin-top:8px;">Contraseña incorrecta.</p>
+        <button type="button" class="btn btn-secondary hidden" id="adminVerConflictos" style="margin-top:12px;">Consultar conflictos</button>
+      </div>
+    </div>
+    <div id="adminConflictos" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="adminConflictosTitle">
+      <div class="modal-card" style="max-width:720px;max-height:80vh;overflow:auto;">
+        <h2 class="modal-title" id="adminConflictosTitle">Conflictos de sincronización</h2>
+        <p class="modal-text">Consulta de solo lectura. Los conflictos permanecen guardados y no se resuelven desde esta pantalla.</p>
+        <div id="adminConflictosLista"></div>
+        <p class="modal-text">Si quedó el archivo temporal de la credencial de la PWA, bórrelo desde el Explorador sin abrirlo ni copiarlo. No lo envíe ni lo guarde en Git. La credencial ya está en el Administrador de credenciales de Windows. El botón siguiente solo borra ese archivo y no muestra su contenido.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="adminRetirarCredencial">Retirar archivo temporal</button>
+          <button type="button" class="btn btn-secondary" id="adminConflictosCerrar">Cerrar</button>
+        </div>
       </div>
     </div>
     <div id="adminConfirm" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="adminConfirmTitle">
@@ -116,9 +130,21 @@ function ensureModals() {
       form.classList.remove('is-exit');
       ok.textContent = 'Entrar';
     }
+    document.getElementById('adminVerConflictos')?.classList.toggle('hidden', !isAdmin());
     gate.classList.remove('hidden');
     if (!isAdmin()) input.focus();
   };
+
+  document.getElementById('adminVerConflictos')?.addEventListener('click', () => {
+    closeGate();
+    void abrirConflictos();
+  });
+  document.getElementById('adminConflictosCerrar')?.addEventListener('click', () => {
+    document.getElementById('adminConflictos')?.classList.add('hidden');
+  });
+  document.getElementById('adminRetirarCredencial')?.addEventListener('click', () => {
+    void retirarCredencialTemporal();
+  });
 
   document.getElementById('adminGateCancel').addEventListener('click', closeGate);
   ok.addEventListener('click', () => {
@@ -228,22 +254,25 @@ export async function unlinkFromSheets(table, id) {
   let removed = false;
   let error = '';
 
-  if (gasOn) {
-    const gas = await deleteGasRecord(table, id);
-    if (gas.removed) removed = true;
-    else if (gas.error) error = gas.error;
-  }
+  let marked = false;
 
   if (token) {
     const api = await deleteSheetRowById(table, id);
     if (api.removed) removed = true;
-    else if (api.reason === 'error' && api.error) error = error || api.error;
+    else if (api.marked) marked = true;
+    else if (api.reason === 'error' && api.error) error = api.error;
     else if (api.reason === 'not_found' && !gasOn) {
       return { linked: queued, removed: false, missing: true };
     }
   }
 
-  return { linked: true, removed, error, missing: !removed && !error };
+  if (gasOn && !removed && !marked) {
+    const gas = await deleteGasRecord(table, id);
+    if (gas.removed) removed = true;
+    else if (gas.error) error = error || gas.error;
+  }
+
+  return { linked: true, removed, marked, error, missing: !removed && !marked && !error };
 }
 
 export function bindAdminDelete({
@@ -285,7 +314,8 @@ export function bindAdminDelete({
     let sheetNote = '';
     try {
       const sheet = await unlinkFromSheets(table, id);
-      if (sheet.removed) sheetNote = ' También se borró de Google Sheets.';
+      if (sheet.removed) sheetNote = ' También se borró la fila de Google Sheets.';
+      else if (sheet.marked) sheetNote = ' En Google Sheets la fila quedó marcada como ELIMINADO.';
       else if (sheet.linked && sheet.error) sheetNote = ' No se pudo borrar de Google Sheets.';
     } catch (err) {
       console.error(err);
@@ -302,6 +332,68 @@ export function bindAdminDelete({
     refresh();
   }
   return refresh;
+}
+
+function textoConflicto(fila) {
+  const folio = fila?.operacion?.reporte?.folio || fila?.operacion?.folio || '';
+  return [
+    `Secuencia: ${fila.secuencia}`,
+    `Reporte: ${fila.reporte_id}`,
+    `Folio: ${folio}`,
+    `Operación: ${fila.op}`,
+    `Motivo: ${fila.motivo || ''}`,
+    `Error: ${fila.ultimo_error || ''}`,
+    `Marca: ${fila.marca}`,
+    `Datos: ${JSON.stringify(fila.operacion, null, 2)}`,
+  ].join('\n');
+}
+
+async function abrirConflictos() {
+  const modal = document.getElementById('adminConflictos');
+  const lista = document.getElementById('adminConflictosLista');
+  if (!modal || !lista) return;
+  lista.replaceChildren();
+  modal.classList.remove('hidden');
+  let filas = [];
+  try {
+    filas = await consultarConflictos();
+  } catch {
+    console.error('[sync-pwa] No se pudieron consultar los conflictos.');
+    const aviso = document.createElement('p');
+    aviso.className = 'modal-text';
+    aviso.textContent = 'No se pudieron consultar los conflictos.';
+    lista.append(aviso);
+    return;
+  }
+  if (!filas.length) {
+    const vacio = document.createElement('p');
+    vacio.className = 'modal-text';
+    vacio.textContent = 'No hay conflictos almacenados.';
+    lista.append(vacio);
+    return;
+  }
+  filas.forEach((fila) => {
+    const bloque = document.createElement('pre');
+    bloque.style.whiteSpace = 'pre-wrap';
+    bloque.style.margin = '0 0 12px';
+    bloque.textContent = textoConflicto(fila);
+    lista.append(bloque);
+  });
+}
+
+async function retirarCredencialTemporal() {
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (typeof invoke !== 'function') {
+    showToast('error', 'Retire el archivo temporal desde el Explorador, sin abrirlo ni copiarlo.');
+    return;
+  }
+  try {
+    const mensaje = await invoke('retirar_credencial_temporal');
+    showToast('success', mensaje);
+  } catch {
+    console.error('[sync-pwa] No se pudo retirar el archivo temporal.');
+    showToast('error', 'No se pudo retirar el archivo temporal. Bórrelo desde el Explorador sin abrirlo.');
+  }
 }
 
 function start() {

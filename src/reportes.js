@@ -461,7 +461,8 @@ $('reporteForm')?.addEventListener('submit', async (e) => {
     }
   } catch (err) {
     console.error('Error al guardar reporte:', err);
-    showToast('error', 'Ocurrió un error al guardar el reporte');
+    const detalle = String(err?.message || err || '').replace(/\s+/g, ' ').slice(0, 180);
+    showToast('error', detalle ? `Ocurrió un error al guardar el reporte. ${detalle}` : 'Ocurrió un error al guardar el reporte');
   }
 });
 

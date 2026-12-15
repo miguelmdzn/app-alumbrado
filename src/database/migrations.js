@@ -17,6 +17,7 @@
  */
 
 import { ensureOfficialHolidays } from './repositories/diasInhabiles.js';
+import { SENTENCIAS_COLA } from './syncPwa.js';
 
 /**
  * Lista ordenada de migraciones.
@@ -528,6 +529,15 @@ const MIGRATIONS = [
     version: 22,
     name: 'localidades_mismo_nombre_distinto_punto',
     run: permitirLocalidadesMismoNombre,
+  },
+
+  // -------------------------------------------------------------------------
+  // v23 — Cola propia de la proyección móvil. No toca reportes ni sync_queue.
+  // -------------------------------------------------------------------------
+  {
+    version: 23,
+    name: 'create_sync_pwa',
+    up: SENTENCIAS_COLA.join(';\n'),
   },
 
   // -------------------------------------------------------------------------
