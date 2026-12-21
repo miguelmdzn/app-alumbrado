@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Requisiciones - Alumbrado Público</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="entrada-dia.js"></script>
+  <script src="search-guard.js" defer></script>
+  <script type="module" src="admin-mode.js"></script>
+</head>
+
+<body>
+
+  <div id="toastNotification" class="toast-notification hidden" role="alert">
+    <div class="toast-icon" id="toastIcon"></div>
+    <span class="toast-message" id="toastMessage"></span>
+    <button type="button" class="toast-close" id="toastClose" aria-label="Cerrar">&times;</button>
+  </div>
+
+  <div class="app-shell">
+    <div id="appSidebarMount"></div>
+    <script src="sidebar.js"></script>
+
+    <div class="app-main-content">
+      <main class="app-container app-container-fluid">
+
+        <header class="app-top-nav">
+          <div class="nav-title-group">
+            <h1 class="app-title">Requisiciones</h1>
+            <p class="app-desc">Consulta, edita o borra las requisiciones guardadas, o agrega una nueva.</p>
+          </div>
+          <a class="learn-more" href="herramientas.html">
+            <span class="circle" aria-hidden="true"><span class="icon arrow"></span></span>
+            <span class="button-text">Herramientas</span>
+          </a>
+        </header>
+
+        <section class="records-container-card">
+          <div class="records-toolbar">
+            <div class="records-toolbar-left">
+              <div class="records-search-wrapper">
+                <input id="buscarRequi" class="field-input" type="text" placeholder="Buscar por proveedor, partida u objetivo" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+            <a class="btn btn-primary" id="btnNuevaRequi" href="requi.html?nueva=1">Nueva requisición</a>
+          </div>
+          <p class="combustible-note"><span id="lblTotalRequi">0 requisiciones</span>.</p>
+          <div class="table-responsive">
+            <table class="records-table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Proveedor</th>
+                  <th>No. partida</th>
+                  <th>Objetivo</th>
+                  <th>Total</th>
+                  <th class="td-center">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="tablaRequi"></tbody>
+            </table>
+          </div>
+          <div class="table-pagination" id="tablePagination"></div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <div id="modalDetalleRequi" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="tituloDetalleRequi">
+    <div class="modal-card modal-card-detail">
+      <div class="modal-header-row">
+        <h2 class="modal-title" id="tituloDetalleRequi">Detalle de la requisición</h2>
+        <button type="button" class="btn-close-modal" id="btnCerrarDetalleX" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="detail-grid" id="detalleRequiCuerpo"></div>
+      <div class="modal-actions">
+        <a class="btn btn-primary" id="btnEditarDetalle" href="requi.html">Editar</a>
+        <button type="button" class="btn btn-secondary" id="btnCerrarDetalle">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="requisiciones.js"></script>
+</body>
+
+</html>

@@ -33,6 +33,28 @@ export function normalizeFinal(val) {
   return normalizeLive(val).trim();
 }
 
+/** Igual que el normalizador general, pero conserva cada Enter. */
+export function normalizeLiveSaltos(val) {
+  if (typeof val !== 'string') return '';
+  return val
+    .toUpperCase()
+    .split('\n')
+    .map((linea, indice) => {
+      let texto = linea.replace(/[ \t]{2,}/g, ' ');
+      if (indice === 0) texto = texto.replace(/^[ \t]+/, '');
+      return texto;
+    })
+    .join('\n');
+}
+
+export function normalizeFinalSaltos(val) {
+  return normalizeLiveSaltos(val)
+    .split('\n')
+    .map((linea) => linea.replace(/[ \t]+$/, ''))
+    .join('\n')
+    .replace(/\n+$/, '');
+}
+
 /**
  * Conecta los listeners de normalización automática a todos los inputs
  * de texto y textareas dentro de un contenedor dado.
@@ -57,12 +79,14 @@ export function attachInputNormalizers(container = document) {
     }
 
     el.dataset.normalizerAttached = 'true';
+    const enVivo = el.dataset.saltos === 'true' ? normalizeLiveSaltos : normalizeLive;
+    const alSalir = el.dataset.saltos === 'true' ? normalizeFinalSaltos : normalizeFinal;
 
     // Normalización al teclear
     el.addEventListener('input', () => {
       const original = el.value;
       const start = el.selectionStart;
-      const normalized = normalizeLive(original);
+      const normalized = enVivo(original);
 
       if (original !== normalized) {
         el.value = normalized;
@@ -77,7 +101,7 @@ export function attachInputNormalizers(container = document) {
 
     // Normalización al perder el foco (eliminar espacio final)
     el.addEventListener('blur', () => {
-      el.value = normalizeFinal(el.value);
+      el.value = alSalir(el.value);
     });
   });
 }

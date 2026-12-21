@@ -158,3 +158,11 @@ export {
   listBitacorasPage,
   ultimasCargasVehiculo,
 } from './database/repositories/bitacorasGasolina.js';
+
+// ---- Repositorio: requisiciones de adquisiciones ---------------------------
+export {
+  saveRequisicion,
+  getAllRequisiciones,
+  getRequisicionById,
+  deleteRequisicion,
+} from './database/repositories/requisiciones.js';

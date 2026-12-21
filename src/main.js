@@ -94,9 +94,153 @@ $('toastClose')?.addEventListener('click', () => {
 /* --------------------------------------------------------------------------
    Compresión y Procesamiento de Fotografías
    -------------------------------------------------------------------------- */
+function esImagen(archivo) {
+  if (!archivo) return false;
+  if (String(archivo.type || '').startsWith('image/')) return true;
+  return /\.(png|jpe?g|gif|webp|bmp|jfif|heic|heif)$/i.test(archivo.name || '');
+}
+
+function esCampoTexto(el) {
+  if (!el) return false;
+  if (el.tagName === 'TEXTAREA') return true;
+  if (el.tagName !== 'INPUT') return false;
+  const tipo = String(el.type || 'text').toLowerCase();
+  return ['text', 'search', 'url', 'tel', 'email', 'password'].includes(tipo);
+}
+
+function imagenDelEvento(e) {
+  const data = e.clipboardData || window.clipboardData;
+  if (!data) return null;
+  const items = data.items;
+  if (items) {
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (String(item.type || '').indexOf('image') !== 0) continue;
+      try {
+        const blob = item.getAsFile();
+        if (blob && blob.size > 0) return blob;
+      } catch {
+        /* este formato no se pudo leer como archivo */
+      }
+    }
+  }
+  try {
+    const archivos = data.files ? [...data.files] : [];
+    return archivos.find((archivo) => esImagen(archivo) && archivo.size > 0) || null;
+  } catch {
+    return null;
+  }
+}
+
+function srcDeHtml(data) {
+  let html = '';
+  try {
+    html = data?.getData('text/html') || '';
+  } catch {
+    return '';
+  }
+  const match = html.match(/<img[^>]+src=["']([^"']+)["']/i);
+  return match ? match[1] : '';
+}
+
+function conTope(promesa, ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    Promise.resolve(promesa).then(
+      (valor) => {
+        clearTimeout(timer);
+        resolve(valor);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      }
+    );
+  });
+}
+
+async function imagenCopiada() {
+  if (!navigator.clipboard?.read) return null;
+  try {
+    const items = await navigator.clipboard.read();
+    for (const item of items) {
+      const tipo = item.types.find((nombre) => String(nombre).startsWith('image/'));
+      if (!tipo) continue;
+      const blob = await item.getType(tipo);
+      if (blob && blob.size > 0) return blob;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function dataUrlDesdeRgba(width, height, b64) {
+  const bin = atob(b64);
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  if (bin.length < pixels.length) return null;
+  for (let i = 0; i < pixels.length; i += 1) pixels[i] = bin.charCodeAt(i);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d').putImageData(new ImageData(pixels, width, height), 0, 0);
+  return canvas.toDataURL('image/jpeg', 0.82);
+}
+
+async function imagenDelSistema() {
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (!invoke) return null;
+  try {
+    const img = await invoke('leer_imagen_portapapeles');
+    if (!img?.width || !img?.height || !img.rgba_base64) return null;
+    return dataUrlDesdeRgba(img.width, img.height, img.rgba_base64);
+  } catch (err) {
+    console.warn('No se pudo leer la foto copiada:', err);
+    return null;
+  }
+}
+
+function slotDePegado(e) {
+  const zona = e.target?.closest?.('.drop-zone');
+  if (!zona) return null;
+  const n = Number(zona.dataset.i);
+  return Number.isInteger(n) ? n : null;
+}
+
+function colocarDataUrl(dataUrl, indice) {
+  if (!dataUrl) return;
+  const slot = Number.isInteger(indice)
+    ? indice
+    : (fotos[0] === null ? 0 : (fotos[1] === null ? 1 : 0));
+  fotos[slot] = dataUrl;
+  fotoRefs[slot] = null;
+  drawDrops();
+}
+
+async function colocarFotoPegada(blob, indice) {
+  if (!blob) return;
+  const dataUrl = await readImg(blob);
+  colocarDataUrl(dataUrl, indice);
+}
+
+function revertirCampo(campo, valor, inicio) {
+  if (!campo || campo.value === valor) return;
+  campo.value = valor;
+  if (inicio !== null && campo.setSelectionRange) {
+    const pos = Math.min(inicio, campo.value.length);
+    campo.setSelectionRange(pos, pos);
+  }
+  campo.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 function readImg(file) {
   return new Promise((resolve) => {
+    if (!file) {
+      resolve(null);
+      return;
+    }
     const fr = new FileReader();
+    fr.onerror = () => resolve(null);
     fr.onload = () => {
       const im = new Image();
       im.onload = () => {
@@ -109,6 +253,7 @@ function readImg(file) {
         ctx.drawImage(im, 0, 0, c.width, c.height);
         resolve(c.toDataURL('image/jpeg', 0.82));
       };
+      im.onerror = () => resolve(null);
       im.src = fr.result;
     };
     fr.readAsDataURL(file);
@@ -162,18 +307,6 @@ function drawDrops() {
       addFiles(e.dataTransfer.files, i);
     };
 
-    el.onpaste = async (e) => {
-      const items = (e.clipboardData || e.originalEvent.clipboardData).items;
-      for (const item of items) {
-        if (item.type.indexOf('image') === 0) {
-          const blob = item.getAsFile();
-          fotos[i] = await readImg(blob);
-          fotoRefs[i] = null;
-          drawDrops();
-          break;
-        }
-      }
-    };
   });
 
   dropsEl.querySelectorAll('.btn-remove-photo').forEach((btn) => {
@@ -188,7 +321,7 @@ function drawDrops() {
 }
 
 async function addFiles(files, startIdx) {
-  const list = [...files].filter((f) => f.type.startsWith('image/'));
+  const list = [...files].filter((f) => esImagen(f));
   for (let k = 0; k < list.length && (startIdx + k) < 2; k++) {
     fotos[startIdx + k] = await readImg(list[k]);
     fotoRefs[startIdx + k] = null;
@@ -196,19 +329,55 @@ async function addFiles(files, startIdx) {
   drawDrops();
 }
 
-window.addEventListener('paste', async (e) => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-  const items = (e.clipboardData || window.clipboardData).items;
-  for (const item of items) {
-    if (item.type.indexOf('image') === 0) {
-      const blob = item.getAsFile();
-      const emptyIdx = fotos[0] === null ? 0 : (fotos[1] === null ? 1 : 0);
-      fotos[emptyIdx] = await readImg(blob);
-      fotoRefs[emptyIdx] = null;
-      drawDrops();
-      break;
-    }
+window.addEventListener('paste', (e) => {
+  if (e.fotoTomada) return;
+  const campo = esCampoTexto(e.target) ? e.target : null;
+  const valorAntes = campo ? campo.value : '';
+  const cursor = campo?.selectionStart ?? null;
+  const blob = imagenDelEvento(e);
+  const slot = slotDePegado(e);
+  if (blob) {
+    e.preventDefault();
+    e.fotoTomada = true;
+    void colocarFotoPegada(blob, slot);
+    return;
   }
+
+  const data = e.clipboardData || window.clipboardData;
+  const embebida = srcDeHtml(data);
+  if (embebida.startsWith('data:image/')) {
+    e.preventDefault();
+    e.fotoTomada = true;
+    void fetch(embebida)
+      .then((res) => res.blob())
+      .then((archivo) => colocarFotoPegada(archivo, slot))
+      .catch(() => {});
+    return;
+  }
+
+  let texto = '';
+  try {
+    texto = data?.getData('text/plain') || '';
+  } catch {
+    texto = '';
+  }
+  e.fotoTomada = true;
+  void (async () => {
+    if (!texto.trim()) {
+      const copiada = await conTope(imagenCopiada(), 700);
+      if (copiada) {
+        revertirCampo(campo, valorAntes, cursor);
+        await colocarFotoPegada(copiada, slot);
+        return;
+      }
+    } else {
+      await new Promise((resolver) => setTimeout(resolver, 80));
+    }
+    const delSistema = await imagenDelSistema();
+    if (!delSistema) return;
+    revertirCampo(campo, valorAntes, cursor);
+    colocarDataUrl(delSistema, slot);
+  })();
 });
 
 /* --------------------------------------------------------------------------

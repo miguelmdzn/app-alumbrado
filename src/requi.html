@@ -195,6 +195,7 @@
       font-weight: 700;
       line-height: 1.15;
       text-transform: uppercase;
+      white-space: pre-wrap;
     }
 
     /* Posición del texto dentro de cada cuadro del formato físico. */
@@ -223,6 +224,7 @@
     }
     .rq-line span { padding: 0.04cm 0.12cm 0; overflow: hidden; }
     .rq-c, .rq-u { text-align: center; }
+    .rq-u, .rq-d { white-space: pre-wrap; }
     .rq-d { white-space: pre-wrap; word-break: break-word; }
     .rq-pu, .rq-pt { text-align: right; font-variant-numeric: tabular-nums; }
     .rq-objetivo { left: 1.08cm; top: 20.62cm; width: 13.35cm; height: 2.5cm; font-size: 9.5pt; white-space: pre-wrap; }
@@ -329,6 +331,9 @@
 </head>
 
 <body>
+  <div id="toastNotification" class="toast-notification hidden" role="status">
+    <span class="toast-message" id="toastMessage"></span>
+  </div>
   <div class="app-shell">
     <div id="appSidebarMount"></div>
     <script src="sidebar.js"></script>
@@ -337,8 +342,9 @@
       <main class="app-container app-container-fluid">
         <div class="rq-screen">
           <section class="records-container-card noprint rq-card" id="formRequi">
-            <h1 class="app-title" style="margin-bottom:6px;">Requisición de pago</h1>
-            <p class="rq-help">Llena los datos de la factura. Al imprimir solo sale el texto, para colocarlo sobre la hoja del formato (21.4 cm de ancho por 28 cm de alto). En la impresora usa escala 100% y desactiva encabezados y pies de página.</p>
+            <h1 class="app-title" id="tituloRequi" style="margin-bottom:6px;">Requisición de pago</h1>
+            <p class="rq-help">Llena los datos de la factura. Guárdala para verla, editarla o borrarla después. Al imprimir solo sale el texto, para colocarlo sobre la hoja del formato (21.4 cm de ancho por 28 cm de alto). En la impresora usa escala 100% y desactiva encabezados y pies de página.</p>
+            <p class="rq-help" id="avisoRequi" role="status"></p>
 
             <label class="rq-dap">
               <input type="checkbox" id="dap">
@@ -349,15 +355,15 @@
             <div class="rq-grid">
               <label class="field">
                 <span class="field-label">Proveedor</span>
-                <input class="field-input" id="proveedor" type="text" autocomplete="off">
+                <textarea class="field-input" id="proveedor" rows="2" data-saltos="true" autocomplete="off"></textarea>
               </label>
               <label class="field">
                 <span class="field-label">Dirección / depto. solicitante</span>
-                <input class="field-input" id="direccion" type="text" autocomplete="off" placeholder="Alumbrado Público">
+                <textarea class="field-input" id="direccion" rows="2" data-saltos="true" autocomplete="off" placeholder="Alumbrado Público"></textarea>
               </label>
               <label class="field">
                 <span class="field-label">Lugar de entrega</span>
-                <input class="field-input" id="lugar" type="text" autocomplete="off">
+                <textarea class="field-input" id="lugar" rows="2" data-saltos="true" autocomplete="off"></textarea>
               </label>
               <label class="field">
                 <span class="field-label">Fecha</span>
@@ -365,15 +371,15 @@
               </label>
               <label class="field">
                 <span class="field-label">Aut. presupuestal</span>
-                <input class="field-input" id="autPresupuestal" type="text" autocomplete="off">
+                <textarea class="field-input" id="autPresupuestal" rows="2" data-saltos="true" autocomplete="off"></textarea>
               </label>
               <label class="field">
                 <span class="field-label">No. partida</span>
-                <input class="field-input" id="noPartida" type="text" autocomplete="off">
+                <textarea class="field-input" id="noPartida" rows="2" data-saltos="true" autocomplete="off"></textarea>
               </label>
               <label class="field wide">
                 <span class="field-label">No. prov. municipal</span>
-                <input class="field-input" id="noProv" type="text" autocomplete="off">
+                <textarea class="field-input" id="noProv" rows="2" data-saltos="true" autocomplete="off"></textarea>
               </label>
             </div>
 
@@ -397,7 +403,7 @@
             <h2>Cierre</h2>
             <label class="field">
               <span class="field-label">Objetivo de la compra u observaciones</span>
-              <textarea class="field-input" id="objetivo" rows="4"></textarea>
+              <textarea class="field-input" id="objetivo" rows="4" data-saltos="true"></textarea>
             </label>
             <div class="rq-grid" style="margin-top:10px;">
               <label class="field">
@@ -424,25 +430,25 @@
             <div class="rq-totals">
               <span>Subtotal</span><strong id="lblSubtotal">—</strong>
               <span>IVA</span><strong id="lblIva">—</strong>
+              <span id="lblRetIsrNombre">Ret ISR</span><strong id="lblRetIsr">$0.00</strong>
+              <span id="lblRedCedNombre">Ret Cedular</span><strong id="lblRedCed">$0.00</strong>
               <span>Total</span>
               <strong id="lblTotal">—</strong>
               <input class="rq-total-edit" id="totalDap" type="text" data-keep-case="true" inputmode="decimal" placeholder="Total" hidden>
-              <span>Ret ISR</span><strong id="lblRetIsr">$0.00</strong>
-              <span>Red Cedular</span><strong id="lblRedCed">$0.00</strong>
             </div>
 
             <div class="rq-grid" style="margin-top:12px;">
               <label class="field">
                 <span class="field-label">Elaboró</span>
-                <textarea class="field-input" id="elaboro" rows="3" placeholder="Nombre y puesto"></textarea>
+                <textarea class="field-input" id="elaboro" rows="3" data-saltos="true" placeholder="Nombre y puesto"></textarea>
               </label>
               <label class="field">
                 <span class="field-label">Autorizó departamento</span>
-                <textarea class="field-input" id="autorizoDep" rows="3" placeholder="Nombre y puesto"></textarea>
+                <textarea class="field-input" id="autorizoDep" rows="3" data-saltos="true" placeholder="Nombre y puesto"></textarea>
               </label>
               <label class="field wide">
                 <span class="field-label">Autorizó adquisiciones</span>
-                <textarea class="field-input" id="autorizoAdq" rows="3" placeholder="Nombre y puesto"></textarea>
+                <textarea class="field-input" id="autorizoAdq" rows="3" data-saltos="true" placeholder="Nombre y puesto"></textarea>
               </label>
             </div>
 
@@ -460,6 +466,9 @@
             </div>
 
             <div class="rq-actions">
+              <button type="button" class="btn btn-primary" id="btnGuardar">Guardar</button>
+              <a class="btn btn-secondary" href="requi.html?nueva=1">Nueva</a>
+              <a class="btn btn-secondary" href="requisiciones.html">Ver guardadas</a>
               <button type="button" class="btn btn-secondary" id="btnVista">Ver vista previa</button>
               <button type="button" class="btn btn-primary" id="btnImprimir">Imprimir en el formato</button>
               <button type="button" class="btn btn-secondary" id="btnLimpiar">Limpiar</button>
@@ -490,8 +499,8 @@
         <div class="rq-val rq-iva" id="outIva"></div>
         <div class="rq-val rq-total" id="outTotal">
           <span id="outRetIsr"></span>
-          <span class="rq-total-num" id="outTotalNum"></span>
           <span id="outRedCed"></span>
+          <span class="rq-total-num" id="outTotalNum"></span>
         </div>
         <div class="rq-val rq-elaboro" id="outElaboro"></div>
         <div class="rq-val rq-autdep" id="outAutDep"></div>

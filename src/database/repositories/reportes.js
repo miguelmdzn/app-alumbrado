@@ -101,38 +101,39 @@ function valoresReporte(record) {
 }
 
 export async function persistirReporte(conn, record) {
-  return enSerieSync(() => enTransaccion(conn, async (tx) => {
-    await tx.execute(SQL_GUARDAR_REPORTE, valoresReporte(record));
-    const filas = await tx.select(`SELECT * FROM ${TABLE} WHERE id = $1 LIMIT 1;`, [record.id]);
-    const fila = filas?.[0];
-    if (!fila) throw new Error('reporte_no_guardado');
-    try {
+  try {
+    return await enSerieSync(() => enTransaccion(conn, async (tx) => {
+      await tx.execute(SQL_GUARDAR_REPORTE, valoresReporte(record));
+      const filas = await tx.select(`SELECT * FROM ${TABLE} WHERE id = $1 LIMIT 1;`, [record.id]);
+      const fila = filas?.[0];
+      if (!fila) throw new Error('reporte_no_guardado');
       await anotarOperacion(fila, null, tx);
-    } catch (error) {
-      if (tx.habitual) {
-        console.error('[sync-pwa] No se pudo anotar el cambio del reporte:', error);
-        return fila;
-      }
-      throw error;
-    }
-    return fila;
-  }));
+      return fila;
+    }));
+  } catch (error) {
+    throw errorDeCola(error, 'No se pudo guardar el reporte de forma segura. La sincronización no quedó registrada, así que el reporte no se modificó.');
+  }
 }
 
 export async function eliminarReporteEnCola(conn, id) {
-  return enSerieSync(() => enTransaccion(conn, async (tx) => {
-    const filas = await tx.select(`SELECT * FROM ${TABLE} WHERE id = $1 LIMIT 1;`, [id]);
-    if (filas?.[0]) {
-      try {
-        await anotarOperacion(filas[0], 'eliminado', tx);
-      } catch (error) {
-        if (!tx.habitual) throw error;
-        console.error('[sync-pwa] No se pudo anotar la baja del reporte:', error);
-      }
-    }
-    await tx.execute(`DELETE FROM ${TABLE} WHERE id = $1;`, [id]);
-    return true;
-  }));
+  try {
+    return await enSerieSync(() => enTransaccion(conn, async (tx) => {
+      const filas = await tx.select(`SELECT * FROM ${TABLE} WHERE id = $1 LIMIT 1;`, [id]);
+      if (filas?.[0]) await anotarOperacion(filas[0], 'eliminado', tx);
+      await tx.execute(`DELETE FROM ${TABLE} WHERE id = $1;`, [id]);
+      return true;
+    }));
+  } catch (error) {
+    throw errorDeCola(error, 'No se pudo eliminar el reporte de forma segura. La baja no quedó registrada, así que el reporte sigue guardado.');
+  }
+}
+
+function errorDeCola(error, aviso) {
+  const detalle = String(error?.message || error || '').replace(/\s+/g, ' ').trim();
+  if (detalle.includes('no se modificó') || detalle.includes('sigue guardado')) {
+    return error instanceof Error ? error : new Error(detalle);
+  }
+  return new Error(detalle ? `${aviso} ${detalle}` : aviso);
 }
 
 /**

@@ -151,6 +151,15 @@ export function anotarOperacion(fila, motivoForzado, conn) {
   return insertar(fila, motivoForzado, conexion(conn));
 }
 
+/** Crea la cola si la migración quedó pendiente. No cambia reportes ya guardados. */
+export async function asegurarCola(conn) {
+  if (!conn) return false;
+  for (const sentencia of SENTENCIAS_COLA) {
+    await conn.execute(sentencia);
+  }
+  return true;
+}
+
 export async function enTransaccion(conn, trabajo) {
   if (!conn) throw new Error('sin_sqlite');
   if (typeof conn.transaction === 'function') return conn.transaction(trabajo);
@@ -211,6 +220,7 @@ export function drenarSyncPwa(opciones = {}) {
 
 async function insertar(fila, motivoForzado, conn) {
   if (!conn) return false;
+  await asegurarCola(conn);
   const reservada = await reservarMarca(conn);
   const operacion = construirOperacion(fila, motivoForzado, reservada.marca);
   const error = revisarOperacion(operacion);
@@ -281,6 +291,7 @@ async function hayPendientesDebidas(conn) {
 async function drenarUnLote(opciones) {
   const conn = conexion(opciones.conn);
   if (!conn) return { enviados: 0, pendientes: 0, motivo: 'sin_sqlite', continuar: false };
+  await asegurarCola(conn);
   const filas = await conn.select(
     `SELECT id, secuencia, payload_json, intentos
      FROM sync_pwa

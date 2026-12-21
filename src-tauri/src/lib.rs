@@ -28,6 +28,159 @@ const MONTH_NAMES: [&str; 12] = [
 
 const BASE64_CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
+#[derive(serde::Serialize)]
+struct ImagenPortapapeles {
+    width: u32,
+    height: u32,
+    rgba_base64: String,
+}
+
+/// Baja la foto copiada para no mandar el mapa de bits completo al formulario.
+fn reducir_rgba(bytes: &[u8], width: usize, height: usize, max_dim: usize) -> Option<(Vec<u8>, u32, u32)> {
+    let needed = width.checked_mul(height)?.checked_mul(4)?;
+    if width == 0 || height == 0 || max_dim == 0 || bytes.len() < needed {
+        return None;
+    }
+    let max_side = width.max(height);
+    if max_side <= max_dim {
+        return Some((bytes[..needed].to_vec(), width as u32, height as u32));
+    }
+    let nw = ((width as u64 * max_dim as u64) / max_side as u64).max(1) as usize;
+    let nh = ((height as u64 * max_dim as u64) / max_side as u64).max(1) as usize;
+    let mut out = vec![0u8; nw * nh * 4];
+    for y in 0..nh {
+        let sy = y * height / nh;
+        let row = sy * width;
+        for x in 0..nw {
+            let sx = x * width / nw;
+            let src = (row + sx) * 4;
+            let dst = (y * nw + x) * 4;
+            out[dst..dst + 4].copy_from_slice(&bytes[src..src + 4]);
+        }
+    }
+    Some((out, nw as u32, nh as u32))
+}
+
+fn leer_u32(data: &[u8], offset: usize) -> Option<u32> {
+    data.get(offset..offset + 4)
+        .and_then(|b| b.try_into().ok())
+        .map(u32::from_le_bytes)
+}
+
+fn leer_i32(data: &[u8], offset: usize) -> Option<i32> {
+    data.get(offset..offset + 4)
+        .and_then(|b| b.try_into().ok())
+        .map(i32::from_le_bytes)
+}
+
+fn leer_u16(data: &[u8], offset: usize) -> Option<u16> {
+    data.get(offset..offset + 2)
+        .and_then(|b| b.try_into().ok())
+        .map(u16::from_le_bytes)
+}
+
+/// CF_DIB: mapa de bits que Windows deja al copiar una foto sin guardarla.
+fn rgba_desde_dib(data: &[u8]) -> Option<(Vec<u8>, usize, usize)> {
+    let header = leer_u32(data, 0)? as usize;
+    if header < 40 || data.len() < header {
+        return None;
+    }
+    let width_raw = leer_i32(data, 4)?;
+    let height_raw = leer_i32(data, 8)?;
+    let planes = leer_u16(data, 12)?;
+    let bit_count = leer_u16(data, 14)?;
+    let compression = leer_u32(data, 16)?;
+    if planes != 1 || width_raw <= 0 || height_raw == 0 {
+        return None;
+    }
+    if compression != 0 && compression != 3 {
+        return None;
+    }
+    if bit_count != 24 && bit_count != 32 {
+        return None;
+    }
+    let top_down = height_raw < 0;
+    let height = height_raw.unsigned_abs() as usize;
+    let width = width_raw as usize;
+    if width > 8000 || height > 8000 {
+        return None;
+    }
+    let mut pixel_offset = header;
+    if compression == 3 && header < 52 {
+        pixel_offset = header + 12;
+    }
+    let bpp = (bit_count / 8) as usize;
+    let stride = (width * bpp).div_ceil(4) * 4;
+    let pixels = data.get(pixel_offset..)?;
+    if pixels.len() < stride.checked_mul(height)? {
+        return None;
+    }
+    let mut rgba = vec![0u8; width * height * 4];
+    for y in 0..height {
+        let src_y = if top_down { y } else { height - 1 - y };
+        let row = src_y * stride;
+        for x in 0..width {
+            let i = row + x * bpp;
+            let b = pixels[i];
+            let g = pixels[i + 1];
+            let r = pixels[i + 2];
+            let a = if bpp == 4 {
+                let alpha = pixels[i + 3];
+                if compression == 0 && alpha == 0 { 255 } else { alpha }
+            } else {
+                255
+            };
+            let o = (y * width + x) * 4;
+            rgba[o] = r;
+            rgba[o + 1] = g;
+            rgba[o + 2] = b;
+            rgba[o + 3] = a;
+        }
+    }
+    Some((rgba, width, height))
+}
+
+fn imagen_desde_dib() -> Option<(Vec<u8>, usize, usize)> {
+    let mut data = Vec::new();
+    clipboard_win::raw::get_vec(clipboard_win::formats::CF_DIB, &mut data).ok()?;
+    rgba_desde_dib(&data)
+}
+
+fn empaquetar(rgba: Vec<u8>, width: usize, height: usize) -> Option<ImagenPortapapeles> {
+    let (rgba, width, height) = reducir_rgba(&rgba, width, height, 1200)?;
+    Some(ImagenPortapapeles {
+        width,
+        height,
+        rgba_base64: base64_encode(&rgba),
+    })
+}
+
+fn capturar_imagen_portapapeles() -> Result<Option<ImagenPortapapeles>, String> {
+    for intento in 0..12 {
+        let mut portapapeles = match arboard::Clipboard::new() {
+            Ok(clipboard) => clipboard,
+            Err(_) if intento + 1 < 12 => {
+                std::thread::sleep(std::time::Duration::from_millis(40));
+                continue;
+            }
+            Err(err) => return Err(err.to_string()),
+        };
+        match portapapeles.get_image() {
+            Ok(img) => {
+                return Ok(empaquetar(img.bytes.as_ref().to_vec(), img.width, img.height));
+            }
+            Err(arboard::Error::ContentNotAvailable) => {
+                return Ok(imagen_desde_dib().and_then(|(rgba, w, h)| empaquetar(rgba, w, h)));
+            }
+            Err(_) if intento + 1 < 12 => {
+                std::thread::sleep(std::time::Duration::from_millis(40));
+            }
+            Err(err) => return Err(err.to_string()),
+        }
+    }
+    Ok(imagen_desde_dib().and_then(|(rgba, w, h)| empaquetar(rgba, w, h)))
+}
+
 fn base64_encode(data: &[u8]) -> String {
     let mut result = String::with_capacity((data.len() + 2) / 3 * 4);
     for chunk in data.chunks(3) {
@@ -209,6 +362,12 @@ fn cleanup_empty_dirs(mut dir: PathBuf, stop: &PathBuf) {
 #[tauri::command]
 fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
+}
+
+/// Lee la foto copiada (recorte, chat o navegador) aunque el formulario no la reciba como archivo.
+#[tauri::command]
+fn leer_imagen_portapapeles() -> Result<Option<ImagenPortapapeles>, String> {
+    capturar_imagen_portapapeles()
 }
 
 /// Guarda una imagen en Año/Mes/Semana/Día/Folio[/subcarpeta].
@@ -912,7 +1071,8 @@ pub fn run() {
             combustible::combustible_eliminar_periodo,
             imprimir_pdf_limpio,
             resolver_enlace_maps,
-            consultar_lugar_maps
+            consultar_lugar_maps,
+            leer_imagen_portapapeles
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -921,6 +1081,33 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dib_de_24_bits_se_lee_como_rojo() {
+        let mut data = vec![0u8; 44];
+        data[0..4].copy_from_slice(&40u32.to_le_bytes());
+        data[4..8].copy_from_slice(&1i32.to_le_bytes());
+        data[8..12].copy_from_slice(&1i32.to_le_bytes());
+        data[12..14].copy_from_slice(&1u16.to_le_bytes());
+        data[14..16].copy_from_slice(&24u16.to_le_bytes());
+        data[40] = 0;
+        data[41] = 0;
+        data[42] = 255;
+        let (rgba, width, height) = rgba_desde_dib(&data).unwrap();
+        assert_eq!((width, height), (1, 1));
+        assert_eq!(rgba, vec![255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn reducir_rgba_acota_el_lado_largo() {
+        let bytes = vec![
+            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+        ];
+        let (out, width, height) = reducir_rgba(&bytes, 4, 1, 2).unwrap();
+        assert_eq!((width, height), (2, 1));
+        assert_eq!(out.len(), 8);
+        assert_eq!(&out[..4], &[1, 2, 3, 4]);
+    }
 
     #[test]
     fn evidence_dir_groups_folio_and_attention() {

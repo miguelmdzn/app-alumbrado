@@ -541,6 +541,43 @@ const MIGRATIONS = [
   },
 
   // -------------------------------------------------------------------------
+  // v24 — Requisiciones de adquisiciones. No toca reportes ni sus colas.
+  // -------------------------------------------------------------------------
+  {
+    version: 24,
+    name: 'create_requisiciones',
+    up: `
+      CREATE TABLE IF NOT EXISTS requisiciones (
+        id              TEXT PRIMARY KEY,
+        proveedor       TEXT,
+        direccion       TEXT,
+        lugar           TEXT,
+        aut_presupuestal TEXT,
+        no_partida      TEXT,
+        no_prov         TEXT,
+        fecha           TEXT,
+        objetivo        TEXT,
+        elaboro         TEXT,
+        autorizo_dep    TEXT,
+        autorizo_adq    TEXT,
+        iva_tasa        TEXT,
+        iva_manual      TEXT,
+        total_manual    TEXT,
+        dap             INTEGER NOT NULL DEFAULT 0,
+        ret_isr         REAL,
+        red_cedular     REAL,
+        subtotal        REAL,
+        iva             REAL,
+        total           REAL,
+        lineas_json     TEXT NOT NULL DEFAULT '[]',
+        created_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_requisiciones_fecha ON requisiciones (fecha)
+    `
+  },
+
+  // -------------------------------------------------------------------------
   // → PLANTILLA para futuras tablas — copiar y ajustar
   //
   // {

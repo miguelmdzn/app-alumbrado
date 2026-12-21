@@ -332,27 +332,51 @@ function reportesEntre(inicio, fin) {
   return texto.slice(texto.indexOf(inicio), texto.indexOf(fin))
 }
 
-test('si la transacción dedicada no está disponible, el reporte sí se guarda', async () => {
+test('si la transacción dedicada no está disponible, el reporte no se guarda', async () => {
   const conn = baseReportes()
   conn.transaction = (trabajo) => correrTransaccion(async () => {
     throw new Error('command sync_tx_iniciar not found')
   }, conn, trabajo)
-  await persistirReporte(conn, fila())
-  assert.equal(conn.reportes().length, 1)
-  assert.equal(conn.todas().length, 1)
+  await assert.rejects(() => persistirReporte(conn, fila()), /no se modificó/)
+  assert.equal(conn.reportes().length, 0)
+  assert.equal(conn.todas().length, 0)
 })
 
-test('si la transacción dedicada falla a medias, se revierte y el reporte queda en la conexión habitual', async () => {
+test('si la transacción dedicada falla a medias, se revierte y el reporte no se guarda', async () => {
   const conn = baseReportes()
   const llamadas = []
   conn.transaction = (trabajo) => correrTransaccion(async (comando) => {
     llamadas.push(comando)
     if (comando === 'sync_tx_ejecutar') throw new Error('transaccion_fallida')
   }, conn, trabajo)
-  await persistirReporte(conn, fila())
+  await assert.rejects(() => persistirReporte(conn, fila()), /transaccion_fallida/)
   assert.deepEqual(llamadas, ['sync_tx_iniciar', 'sync_tx_ejecutar', 'sync_tx_revertir'])
-  assert.equal(conn.reportes().length, 1)
-  assert.equal(conn.todas().length, 1)
+  assert.equal(conn.reportes().length, 0)
+  assert.equal(conn.todas().length, 0)
+})
+
+test('un reporte se guarda aunque la cola de sincronización todavía no exista', async () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(ESQUEMA_REPORTES)
+  const api = {
+    async execute(query, values = []) {
+      const preparado = ligar(query, values)
+      db.prepare(preparado.sql).run(...preparado.valores)
+    },
+    async select(query, values = []) {
+      const preparado = ligar(query, values)
+      return db.prepare(preparado.sql).all(...preparado.valores)
+    },
+  }
+  const conn = conTransaccion(db, api)
+  const guardado = await persistirReporte(conn, fila())
+  assert.equal(guardado.folio, 'T-1')
+  const reportes = db.prepare('SELECT id FROM reportes').all()
+  const cola = db.prepare('SELECT op, estado FROM sync_pwa').all()
+  assert.equal(reportes.length, 1)
+  assert.equal(cola.length, 1)
+  assert.equal(cola[0].op, 'upsert')
+  assert.equal(cola[0].estado, 'pendiente')
 })
 
 test('si falla la inserción en la cola, el reporte no se guarda', async () => {
@@ -369,11 +393,11 @@ test('si falla el guardado del reporte, no queda una operación en la cola', asy
   assert.equal(conn.todas().length, 0)
 })
 
-test('cuando la conexión habitual no puede anotar la baja, el reporte sí se borra', async () => {
+test('si no se puede registrar la baja, el reporte no se elimina', async () => {
   const base = baseReportes()
   await persistirReporte(base, fila())
+  const antes = base.todas().length
   const fragil = {
-    habitual: true,
     reportes: () => base.reportes(),
     todas: () => base.todas(),
     async execute(query, values) {
@@ -382,8 +406,10 @@ test('cuando la conexión habitual no puede anotar la baja, el reporte sí se bo
     },
     select: (query, values) => base.select(query, values),
   }
-  await eliminarReporteEnCola(fragil, fila().id)
-  assert.equal(fragil.reportes().length, 0)
+  await assert.rejects(() => eliminarReporteEnCola(fragil, fila().id), /sigue guardado/)
+  assert.equal(fragil.reportes().length, 1)
+  assert.equal(fragil.todas().length, antes)
+  assert.equal(fragil.todas().some((item) => item.op === 'baja'), false)
 })
 
 test('la baja queda registrada antes del borrado y se revierte si el borrado falla', async () => {

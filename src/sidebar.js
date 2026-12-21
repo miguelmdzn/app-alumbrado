@@ -19,6 +19,7 @@ const PAGINA_ACTIVA = {
   'control-combustibles.html': 'navSidebarHerramientas',
   'comunidades-colonias.html': 'navSidebarHerramientas',
   'requi.html': 'navSidebarHerramientas',
+  'requisiciones.html': 'navSidebarHerramientas',
   'bitacoras-gasolina.html': 'navSidebarHerramientas',
   'bitacoras-combustible.html': 'navSidebarHerramientas',
   'vehiculos.html': 'navSidebarHerramientas',

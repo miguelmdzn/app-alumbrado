@@ -51,7 +51,7 @@ export function isSQLiteReady() {
 // Singleton de IndexedDB (respaldo offline)
 // ---------------------------------------------------------------------------
 const IDB_NAME   = 'alumbrado_publico_idb';
-const IDB_VERSION = 9;
+const IDB_VERSION = 10;
 
 // Registro de object stores para IDB — se expande conforme se crean módulos
 const IDB_STORES = [
@@ -66,6 +66,7 @@ const IDB_STORES = [
   { name: 'atenciones',                      keyPath: 'id' },
   { name: 'vehiculos',                       keyPath: 'id' },
   { name: 'bitacoras_gasolina',              keyPath: 'id' },
+  { name: 'requisiciones',                   keyPath: 'id' },
 ];
 
 let _idbPromise = null;
@@ -156,17 +157,12 @@ export async function idbClear(storeName) {
   }
 }
 
-export async function correrTransaccion(invoke, conexion, trabajo) {
-  const habitual = {
-    habitual: true,
-    execute: (query, values = []) => conexion.execute(query, values),
-    select: (query, values = []) => conexion.select(query, values),
-  };
+export async function correrTransaccion(invoke, _conexion, trabajo) {
+  const aviso = 'No se pudo completar el cambio de forma segura. La sincronización no quedó registrada, así que el reporte no se modificó.';
   try {
     await invoke('sync_tx_iniciar');
   } catch (inicio) {
-    console.warn('[DB] Guardado por la conexión habitual.');
-    return trabajo(habitual);
+    throw errorDeSincronizacion(aviso, inicio);
   }
   const tx = {
     execute(query, values = []) {
@@ -186,9 +182,14 @@ export async function correrTransaccion(invoke, conexion, trabajo) {
     } catch (revertir) {
       console.error('[DB] No se pudo revertir la transacción:', revertir);
     }
-    console.warn('[DB] La transacción no pudo cerrarse. Se reintenta el guardado habitual.');
-    return trabajo(habitual);
+    throw errorDeSincronizacion(aviso, error);
   }
+}
+
+function errorDeSincronizacion(aviso, error) {
+  const detalle = String(error?.message || error || '').replace(/\s+/g, ' ').trim();
+  if (detalle.includes('no se modificó')) return error instanceof Error ? error : new Error(detalle);
+  return new Error(detalle ? `${aviso} ${detalle}` : aviso);
 }
 
 async function transaccionSqlite(invoke, trabajo, conexion) {

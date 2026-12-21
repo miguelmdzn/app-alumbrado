@@ -1,5 +1,40 @@
-# Logs
-logs
+# =============================================================================
+# BITACORA.EXE — Alumbrado Público (Tauri + Rust + JavaScript + SQLite)
+# Conserva el código fuente, lockfiles, iconos, recursos y documentación.
+# =============================================================================
+
+# --- Dependencias de Node ---
+node_modules/
+
+# --- Compilación frontend / empaquetado ---
+dist/
+dist-ssr/
+build/
+out/
+
+# --- Compilación Rust / Tauri ---
+src-tauri/target/
+src-tauri/target-*/
+**/target/
+**/target-*/
+
+# Esquemas generados por Tauri (se regeneran al compilar)
+src-tauri/gen/schemas/
+
+# --- Cachés y archivos temporales ---
+.cache/
+.parcel-cache/
+.turbo/
+.vite/
+*.tmp
+*.temp
+*.pid
+*.seed
+.eslintcache
+.stylelintcache
+
+# --- Registros ---
+logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
@@ -7,21 +42,64 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
-*.local
-
-# Editor directories and files
+# --- Editor ---
 .vscode/*
 !.vscode/extensions.json
-.idea
-.DS_Store
+.idea/
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
+*.swp
+*.swo
+*~
 
-src-tauri/target-combustible/
+# --- Sistema operativo ---
+.DS_Store
+.DS_Store?
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# --- Configuración local de esta computadora ---
+*.local
+.env
+.env.*
+!.env.example
+.cargo/config.toml
+src-tauri/.cargo/config.toml
+
+# --- Credenciales, tokens y secretos ---
+*.secreto
 google-sheets-oauth.secreto
+gas_credentials.dat
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets.json
+
+# --- Base de datos SQLite en tiempo de ejecución ---
+# Los registros reales NO viven en este repositorio.
+# En Windows están en:
+#   %APPDATA%\com.v1.app-bitacora\alumbrado_publico.db
+# El esquema y el código de acceso SÍ se versionan:
+#   src/database/  src/db.js  src-tauri/
+# Si se copia la base al proyecto para un respaldo puntual, no debe subirse.
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqbpro
+
+# --- Respaldos automáticos o copias de seguridad ---
+*.bak
+*.backup
+*.old
+*.orig
+*.rar
+*.7z

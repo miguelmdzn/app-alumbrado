@@ -4,6 +4,7 @@
  */
 
 import { attachInputNormalizers } from './normalizer.js';
+import { initDatabase, saveRequisicion, getRequisicionById } from './db.js';
 
 const $ = (id) => document.getElementById(id);
 const DRAFT_KEY = 'requi-borrador-v1';
@@ -18,6 +19,7 @@ const esc = (value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({
 
 let lineSeq = 1;
 let lineas = [];
+let editingId = '';
 
 function lineaVacia() {
   lineSeq += 1;
@@ -142,8 +144,8 @@ function pintarHoja(data) {
   $('outIva').textContent = !data.dap && data.iva != null ? `$${fmtMoney(data.iva)}` : '';
   const mostrarTotal = data.total != null;
   $('outRetIsr').textContent = mostrarTotal && !data.dap ? `Ret ISR $${fmtMoney(data.retIsr)}` : '';
+  $('outRedCed').textContent = mostrarTotal && !data.dap ? `Ret Cedular $${fmtMoney(data.redCedular)}` : '';
   $('outTotalNum').textContent = mostrarTotal ? `$${fmtMoney(data.total)}` : '';
-  $('outRedCed').textContent = mostrarTotal && !data.dap ? `Red Cedular $${fmtMoney(data.redCedular)}` : '';
 
   $('outPartidas').innerHTML = data.partidas.map((linea) => `
     <div class="rq-line">
@@ -205,6 +207,11 @@ function pintarHoja(data) {
     if (editTotal) editTotal.hidden = true;
     if (campoPrecio) campoPrecio.hidden = false;
   }
+  const mostrarRetenciones = !data.dap;
+  $('lblRetIsrNombre').hidden = !mostrarRetenciones;
+  $('lblRetIsr').hidden = !mostrarRetenciones;
+  $('lblRedCedNombre').hidden = !mostrarRetenciones;
+  $('lblRedCed').hidden = !mostrarRetenciones;
   $('lblRetIsr').textContent = `$${fmtMoney(data.retIsr)}`;
   $('lblRedCed').textContent = `$${fmtMoney(data.redCedular)}`;
   document.querySelectorAll('textarea').forEach(ajustarCaja);
@@ -214,8 +221,8 @@ function filaHtml(linea) {
   return `
     <tr data-id="${linea.id}">
       <td><input class="rq-input" data-k="cantidad" data-keep-case="true" inputmode="decimal" value="${esc(linea.cantidad)}"></td>
-      <td><input class="rq-input" data-k="unidad" value="${esc(linea.unidad)}" placeholder="PZA"></td>
-      <td><textarea class="rq-input rq-desc" data-k="descripcion" rows="2">${esc(linea.descripcion)}</textarea></td>
+      <td><textarea class="rq-input" data-k="unidad" data-saltos="true" rows="2" placeholder="PZA">${esc(linea.unidad)}</textarea></td>
+      <td><textarea class="rq-input rq-desc" data-k="descripcion" data-saltos="true" rows="2">${esc(linea.descripcion)}</textarea></td>
       <td><input class="rq-input rq-money" data-k="unitario" data-keep-case="true" inputmode="decimal" value="${esc(linea.unitario)}"></td>
       <td><input class="rq-input rq-money" data-k="importe" data-keep-case="true" data-auto="${String(linea.importe || '').trim() ? '0' : '1'}" inputmode="decimal" value="${esc(linea.importe || '')}"></td>
       <td><button type="button" class="rq-quitar" data-quitar title="Quitar partida">×</button></td>
@@ -288,7 +295,93 @@ function agregarLinea() {
   filas[filas.length - 1]?.querySelector('input')?.focus();
 }
 
+function mostrarAviso(mensaje, tipo = '') {
+  const aviso = $('avisoRequi');
+  if (aviso) aviso.textContent = mensaje;
+  const toast = $('toastNotification');
+  const texto = $('toastMessage');
+  if (!toast || !texto) return;
+  texto.textContent = mensaje;
+  toast.className = `toast-notification${tipo ? ` toast-${tipo}` : ''}`;
+  clearTimeout(mostrarAviso._t);
+  mostrarAviso._t = setTimeout(() => toast.classList.add('hidden'), 5000);
+}
+
+function titulo(texto) {
+  if ($('tituloRequi')) $('tituloRequi').textContent = texto;
+}
+
+function aplicarRegistro(row) {
+  editingId = row.id;
+  $('proveedor').value = row.proveedor || '';
+  $('direccion').value = row.direccion || '';
+  $('lugar').value = row.lugar || '';
+  $('autPresupuestal').value = row.aut_presupuestal || '';
+  $('noPartida').value = row.no_partida || '';
+  $('noProv').value = row.no_prov || '';
+  $('fecha').value = row.fecha || hoyIso();
+  $('objetivo').value = row.objetivo || '';
+  $('elaboro').value = row.elaboro || '';
+  $('autorizoDep').value = row.autorizo_dep || '';
+  $('autorizoAdq').value = row.autorizo_adq || '';
+  $('ivaTasa').value = row.iva_tasa || '16';
+  $('ivaManual').value = row.iva_manual || '';
+  $('totalManual').value = row.total_manual || '';
+  if ($('dap')) $('dap').checked = Boolean(row.dap);
+  $('retIsr').value = row.ret_isr == null ? '0.00' : Number(row.ret_isr).toFixed(2);
+  $('redCedular').value = row.red_cedular == null ? '0.00' : Number(row.red_cedular).toFixed(2);
+  lineSeq = 1;
+  lineas = Array.isArray(row.lineas) && row.lineas.length
+    ? row.lineas.map((linea) => ({ ...lineaVacia(), ...linea, id: lineaVacia().id }))
+    : Array.from({ length: 6 }, lineaVacia);
+  titulo('Editar requisición');
+}
+
+async function guardarEnBase() {
+  actualizar();
+  const data = leerFormulario();
+  if (!data.proveedor && !data.hayPartidas) {
+    mostrarAviso('Escribe el proveedor o al menos una partida.');
+    return;
+  }
+  try {
+    const guardada = await saveRequisicion({
+      id: editingId,
+      proveedor: data.proveedor,
+      direccion: data.direccion,
+      lugar: data.lugar,
+      aut: data.aut,
+      partida: data.partida,
+      noProv: data.noProv,
+      fecha: data.fecha,
+      objetivo: data.objetivo,
+      elaboro: data.elaboro,
+      autorizoDep: data.autorizoDep,
+      autorizoAdq: data.autorizoAdq,
+      ivaTasa: $('ivaTasa').value,
+      ivaManual: $('ivaManual').value,
+      totalManual: $('totalManual').value,
+      dap: data.dap,
+      retIsr: data.retIsr,
+      redCedular: data.redCedular,
+      subtotal: data.subtotal,
+      iva: data.iva,
+      total: data.total,
+      lineas,
+    });
+    editingId = guardada.id;
+    history.replaceState(null, '', `requi.html?id=${encodeURIComponent(guardada.id)}`);
+    titulo('Editar requisición');
+    mostrarAviso('Se guardó la requisición.', 'success');
+  } catch (err) {
+    mostrarAviso(err?.message || 'No se pudo guardar la requisición.', 'error');
+  }
+}
+
 function limpiar() {
+  editingId = '';
+  titulo('Nueva requisición');
+  history.replaceState(null, '', 'requi.html?nueva=1');
   $('proveedor').value = '';
   $('direccion').value = '';
   $('lugar').value = '';
@@ -373,8 +466,33 @@ function cargarAjuste() {
   aplicarAjuste();
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  cargarBorrador();
+document.addEventListener('DOMContentLoaded', async () => {
+  const params = new URLSearchParams(window.location.search);
+  const idParam = params.get('id');
+  const esNueva = params.get('nueva') === '1';
+  try {
+    await initDatabase();
+  } catch (err) {
+    mostrarAviso(err?.message || 'No se pudo abrir la base.');
+  }
+  if (idParam) {
+    const guardada = await getRequisicionById(idParam);
+    if (guardada) aplicarRegistro(guardada);
+    else {
+      mostrarAviso('No se encontró esa requisición.');
+      $('fecha').value = hoyIso();
+      lineas = Array.from({ length: 6 }, lineaVacia);
+      titulo('Nueva requisición');
+    }
+  } else if (esNueva) {
+    try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* sin borrador */ }
+    $('fecha').value = hoyIso();
+    lineas = Array.from({ length: 6 }, lineaVacia);
+    titulo('Nueva requisición');
+  } else {
+    cargarBorrador();
+    titulo('Requisición de pago');
+  }
   dibujarLineas();
   cargarAjuste();
   attachInputNormalizers(document);
@@ -420,6 +538,7 @@ document.addEventListener('DOMContentLoaded', () => {
     actualizar();
   });
   $('btnAgregar').addEventListener('click', agregarLinea);
+  $('btnGuardar')?.addEventListener('click', () => { void guardarEnBase(); });
   $('btnLimpiar').addEventListener('click', limpiar);
   $('btnImprimir').addEventListener('click', imprimir);
   $('btnVista').addEventListener('click', () => {
